@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const {buildTrend} = require('../src/mom_index/frontend/trend-model.js');
+const {buildTrend,valueFor,qualityExplanation} = require('../src/mom_index/frontend/trend-model.js');
 const point=(date,index=40,definition='v1')=>({date,index,definition_id:definition,quality:{status:'ok',valid_count:35},details:{mom_buy_index:22,mom_sell_index:11}});
 const data={sector_history:{gold:[point('2026-11-01'),point('2026-11-03',55)]},price_history:{gold:[{date:'2026-11-02',price:9}]}};
 const options={sector:'gold',range:'custom',start:'2026-11-01',end:'2026-11-03',metric:'index'};
@@ -28,3 +28,23 @@ console.log('PASS: trend ranges, gaps, quality, definitions, metrics and empty h
 const mapped={instruments:{gold:{etf:'518880'}},sector_history:{gold:[{...point('2026-11-01'),instrument:{etf:'old'}},
   {...point('2026-11-03'),instrument:{etf:'518880'}}]},price_history:{gold:[{date:'2026-11-01',price:9},{date:'2026-11-02',price:9},{date:'2026-11-03',price:10}]}};
 assert.deepEqual(buildTrend(mapped,options,'2026-11-08').prices,[null,null,10]);
+
+const recent = {index:null,definition_id:'v1',quality:{status:'stale',collection_status:'ok',valid_count:228,valid_fresh_count:108},
+  recent_observation:{status:'ok',version:'recent-updated-v1',time_basis:'list_updated_at_not_publication',window_hours:24,
+    recent_count:108,valid_count:228,directions:{buy:54,sell:27,neutral:27}}};
+assert.equal(valueFor(recent,'index'),null);
+assert.equal(valueFor(recent,'recentCount'),108);
+assert.equal(valueFor(recent,'recentRatio'),47.37);
+assert.equal(valueFor(recent,'recentBuy'),50);
+assert.equal(valueFor(recent,'recentSell'),25);
+assert.equal(valueFor(recent,'recentNeutral'),25);
+assert.match(qualityExplanation(recent),/108\/228（47.4%）/);
+assert.match(qualityExplanation({quality:{status:'collection_failed',collection_error_type:'IdentityChallengeError'}}),/身份核验/);
+const insufficient = {...recent,recent_observation:{...recent.recent_observation,status:'insufficient',recent_count:20}};
+assert.equal(valueFor(insufficient,'recentCount'),20);
+assert.equal(valueFor(insufficient,'recentBuy'),null);
+data.sector_history.gold=[{...recent,date:options.start},{...recent,date:'2026-11-02',
+  recent_observation:{...recent.recent_observation,time_basis:'publication'}},{...recent,date:options.end}];
+assert.equal(buildTrend(data,{...options,metric:'recentBuy'},'2026-11-08').comparison,null);
+const failed = {...recent,quality:{status:'collection_failed'}};
+assert.equal(valueFor(failed,'recentCount'),null);

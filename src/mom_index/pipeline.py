@@ -75,6 +75,8 @@ def run_pipeline(publish=True):
         quality['collector_duplicates'] = state.get('duplicate_count', 0)
         quality['collector_parsed_count'] = state.get('parsed_count', 0)
         quality['collection_status'] = state.get('status', reports['guba']['status'])
+        if state.get('error_type'):
+            quality['collection_error_type'] = state['error_type']
         source_failures = [source for source, report in reports.items()
                            if report['status'] == 'failed' or report['sectors'].get(sector, {}).get('status') in ('failed', 'partial')]
         quality['failed_sources'] = source_failures

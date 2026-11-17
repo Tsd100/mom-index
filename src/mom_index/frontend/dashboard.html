@@ -213,7 +213,14 @@ body {
       <label>时间范围<select id="trend-range"><option value="7">近7天</option><option value="30" selected>近30天</option><option value="90">近90天</option><option value="all">全部历史</option><option value="custom">自定义</option></select></label>
       <label>开始日期<input id="trend-start" type="date"></label>
       <label>结束日期<input id="trend-end" type="date"></label>
-      <label>观察指标<select id="trend-metric"><option value="index">综合指数</option><option value="buy">买入表达评分</option><option value="sell">卖出表达评分</option></select></label>
+      <label>观察指标<select id="trend-metric">
+        <optgroup label="正式指数"><option value="index">综合指数</option><option value="buy">买入表达评分</option><option value="sell">卖出表达评分</option></optgroup>
+        <optgroup label="近期样本观察">
+          <option value="recentCount">近期有效样本量</option><option value="recentRatio">近期样本占比</option>
+          <option value="recentBuy">近期买入表达占比</option><option value="recentSell">近期卖出表达占比</option>
+          <option value="recentNeutral">近期方向未确认占比</option>
+        </optgroup>
+      </select></label>
       <label>价格叠加<input id="trend-price" type="checkbox"></label>
     </div>
     <div class="summary-note" id="trend-summary"></div>
@@ -520,7 +527,9 @@ function renderCards(data) {
         <div class="index-value">${sector.index ?? "—"}</div>
         ${deltaHtml}
         ${instrumentHtml}
-        <div class="signal ${cls}">${escapeHtml(sector.interpretation)}</div>
+        <div class="signal ${cls}">${escapeHtml(sector.index == null && sector.quality?.status !== 'ok'
+          ? TrendModel.qualityExplanation(sector,data.latest.provenance?.sources?.guba?.sectors?.[key])
+          : sector.interpretation)}</div>
         <div style="font-size:12px;line-height:1.8;color:#94a3b8;margin-top:10px">
           样本 ${sector.quality?.sample_count ?? 0} · 有效 ${sector.quality?.valid_count ?? 0}<br>
           有效帖 24h 内更新 ${sector.quality?.valid_fresh_count ?? sector.quality?.fresh_count ?? 0} · 时间未知 ${sector.quality?.valid_unknown_time_count ?? sector.quality?.unknown_time_count ?? 0}<br>
@@ -570,7 +579,9 @@ function renderSignals(data) {
       <div class="sc-title">${escapeHtml(s.name)} <span class="sc-index">${s.index ?? "—"}</span>
         ${s.delta != null ? `<span style="color:${s.delta >= 0 ? '#f87171' : '#4ade80'}">${s.delta >= 0 ? '▲' : '▼'} ${Math.abs(s.delta)}</span>` : ''}
       </div>
-      <div>${escapeHtml(s.action)}</div>
+      <div>${escapeHtml(s.index == null && data.latest?.sectors?.[s.sector]?.quality?.status !== 'ok' && data.latest?.sectors?.[s.sector]
+        ? TrendModel.qualityExplanation(data.latest.sectors[s.sector],data.latest.provenance?.sources?.guba?.sectors?.[s.sector])
+        : s.action)}</div>
       ${s.extras ? `<div class="sc-extra">${escapeHtml(s.extras)}</div>` : ''}
     </div>
   `).join('');
@@ -608,9 +619,16 @@ function renderTrendDetail(day) {
   if (trendView && (day<trendView.start || day>trendView.end)) {panel.innerHTML+='<p>所选日期不在当前范围内，请先调整时间范围。</p>';return;}
   if (!point || point.missing) {panel.innerHTML+='<p>这一天没有已核验采集快照，不补值或插值。</p>';return;}
   const quality=point.quality || {};
+  const source = trendData?.latest?.date === day ? trendData.latest.provenance?.sources?.guba?.sectors?.[sector] : undefined;
   panel.innerHTML+=`<p>历史快照 · 综合指数 ${escapeHtml(TrendModel.valueFor(point,'index') ?? '—')} · 买入表达 ${escapeHtml(TrendModel.valueFor(point,'buy') ?? '—')} · 卖出表达 ${escapeHtml(TrendModel.valueFor(point,'sell') ?? '—')}</p>
-    <p>有效样本 ${escapeHtml(quality.valid_count ?? '未记录')}；近期有效 ${escapeHtml(quality.valid_fresh_count ?? '未记录')}。${escapeHtml((quality.reasons || []).join('；'))}</p>
+    <p>有效样本 ${escapeHtml(quality.valid_count ?? '未记录')} · 近期有效 ${escapeHtml(quality.valid_fresh_count ?? '未记录')}。 ${escapeHtml(TrendModel.qualityExplanation(point,source))}</p>
     <p>采集完成：${escapeHtml(point.observed_at || '未记录')}；标的 ${escapeHtml(point.instrument?.etf || '未记录')}；口径 ${escapeHtml(point.definition_id?.slice(0,12) || '未记录')}。</p>`;
+  const recentMetrics = ['recentCount','recentRatio','recentBuy','recentSell','recentNeutral'].map(metric=>TrendModel.valueFor(point,metric));
+  const [count,ratio,buy,sell,neutral] = recentMetrics;
+  if (count !== null) {
+    panel.innerHTML += `<p>近 ${escapeHtml(point.recent_observation.window_hours ?? '—')} 小时有效样本 ${count} 条，占比 ${ratio === null ? '—' : ratio + '%'}。` +
+      (buy === null ? ' 方向分布暂不可用。' : ` 买入表达 ${buy}% · 卖出表达 ${sell}% · 方向未确认 ${neutral}%。`) + '</p>';
+  }
   const posts=point.top_newbie_posts || [];
   panel.innerHTML+=posts.length ? posts.slice(0,5).map(post=>{
     const url=safePostUrl(post.source_url);
@@ -637,8 +655,9 @@ function renderCharts(data) {
   document.getElementById('trend-start').disabled=options.range!=='custom';document.getElementById('trend-end').disabled=options.range!=='custom';
   const comparison=trendView.comparison;
   summary.textContent=`${trendView.start} 至 ${trendView.end} · 已采集 ${trendView.recordedCount}/${trendView.dates.length} 天 · 指标有效 ${trendView.validCount} 天。`+
-    (comparison ? `同口径连续记录 ${comparison.from} → ${comparison.to}：${comparison.delta>0?'+':''}${comparison.delta} 分。` : '缺少连续同口径记录，暂不计算区间变化。')+
+    (comparison ? `同口径连续记录 ${comparison.from} → ${comparison.to}：${comparison.delta>0?'+':''}${comparison.delta} ${trendView.unit==='%'?'个百分点':trendView.unit}。` : '缺少连续同口径记录，暂不计算区间变化。')+
     (trendView.validCount===1 ? '仅一个有效数据点，尚不能形成趋势。' : '');
+  if (trendView.recent) summary.textContent += ' 近期曲线使用各日采集快照的时间窗口。方向分布仅展示达到近期观察门槛的日期。';
   if (document.getElementById('trend-price').checked && !trendView.prices.some(value=>value!==null)) summary.textContent+=' 所选区间没有可叠加的同标的核验行情。';
   const recorded=trendView.points.filter(point=>!point.missing);
   const day=dayPicker.value>=trendView.start && dayPicker.value<=trendView.end ? dayPicker.value : recorded.at(-1)?.date || trendView.end;
@@ -668,7 +687,10 @@ function renderCharts(data) {
     pArr.forEach(p => { priceMap[p.date] = p.price; });
     const recordsByDate = new Map(records.map(record => [record.date, record]));
     const dates = trendView.dates;
-    const emotionRecords = dates.map(day => {const point=recordsByDate.get(day);return point ? {...point,index:TrendModel.valueFor(point,options.metric)} : null;});
+    const emotionRecords = dates.map(day => {
+      const point=recordsByDate.get(day);
+      return point ? {...point,index:TrendModel.valueFor(point,options.metric),definition_id:TrendModel.metricDefinition(point,options.metric)} : null;
+    });
     const emotionVals = trendView.values;
     const priceVals = dates.map(day => priceMap[day] ?? null);
     const hasPrice = priceVals.some(v => v !== null);
@@ -730,14 +752,14 @@ function renderCharts(data) {
                 const tag = set.has(dates[ctx.dataIndex]) ? '' : '（模拟）';
                 return ctx.dataset.yAxisID === 'y1'
                   ? `ETF ${data.instruments?.[sector]?.etf || '未核验'} 价格: ${ctx.parsed.y}${tag}`
-                  : `${trendView.label}: ${ctx.parsed.y}${tag}`;
+                  : `${trendView.label}: ${ctx.parsed.y}${trendView.unit}${tag}`;
               }
             }
           }
         },
         scales: {
           y: {
-            min: 0, max: 100, position: 'left',
+            min: 0, ...(trendView.unit === '条' ? {} : {max:100}), position: 'left',
             grid: { color: '#33415533' },
             ticks: { color: '#64748b' },
             title: { display: true, text: trendView.label, color: '#64748b' },

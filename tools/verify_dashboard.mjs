@@ -56,6 +56,10 @@ Object.assign(fixture.sector_history.gold[0],{definition_id:'test',quality:{stat
   observed_at:fixture.latest.provenance.finished_at,instrument:{etf:'518880'}});
 fixture.instruments={gold:{etf:'518880'},chip:{etf:'159995'}};
 fixture.sector_history.chip=[{...fixture.sector_history.gold[0],index:55}];
+fixture.sector_history.gold[0].recent_observation = {
+  version:'recent-updated-v1',time_basis:'list_updated_at_not_publication',window_hours:24,
+  status:'ok',valid_count:228,recent_count:108,directions:{buy:54,sell:27,neutral:27}
+};
 const server = createServer((req, res) => {
   if (req.url === '/trend-model.js') {
     res.setHeader('Content-Type','application/javascript');res.end(trendModel);
@@ -117,12 +121,13 @@ try {
     await call('Page.navigate', {url: `http://127.0.0.1:${server.address().port}/`});
     let ready = false;
     for (let i = 0; i < 100; i++) {
-      ready = await evaluate(`typeof Chart !== 'undefined' && document.querySelectorAll('canvas').length === 2`);
+      ready = await evaluate(`typeof Chart !== 'undefined' && typeof trendData !== 'undefined' && trendData !== null`);
       if (ready) break;
       await new Promise(r => setTimeout(r, 100));
     }
-    assert(ready, 'Chart.js 未加载或画布没有生成');
+    assert(ready, 'Chart.js 或历史快照未加载');
     await evaluate(`document.getElementById('trend-range').value='custom';document.getElementById('trend-start').value='2026-10-13';document.getElementById('trend-end').value='2026-10-15';document.getElementById('trend-price').checked=true;renderCharts(trendData)`);
+    assert.equal(await evaluate(`document.querySelectorAll('canvas').length`),2,'固定测试区间应生成两张图');
     assert(await evaluate(`document.getElementById('quality-overview')?.textContent.includes('最近抓取成功')`), '缺少质量面板');
     assert(await evaluate(`document.getElementById('recent-observations')?.textContent.includes('35/45') && document.getElementById('recent-observations')?.textContent.includes('买入表达 20')`), '近期观察数量或方向缺失');
     assert(await evaluate(`document.querySelector('.component-change')?.textContent.includes('特征帖占比')`), '公式变化拆解未显示');
@@ -143,6 +148,10 @@ try {
     assert.equal(await evaluate(`Object.values(Chart.instances)[0].data.datasets[0].data.at(-1)`),55,'板块切换失败');
     await evaluate(`document.getElementById('trend-sector').value='gold';document.getElementById('trend-metric').value='buy';renderCharts(trendData)`);
     assert.equal(await evaluate(`Object.values(Chart.instances)[0].data.datasets[0].data.at(-1)`),20,'指标切换失败');
+    await evaluate(`document.getElementById('trend-metric').value='recentBuy';renderCharts(trendData)`);
+    assert.equal(await evaluate(`Object.values(Chart.instances)[0].data.datasets[0].data.at(-1)`),50,'近期方向占比未接入图表');
+    await evaluate(`document.getElementById('trend-metric').value='recentCount';renderCharts(trendData)`);
+    assert(await evaluate(`Object.values(Chart.instances)[0].scales.y.max>=108`),'近期样本数被100上限截断');
     await evaluate(`document.getElementById('trend-metric').value='index';renderCharts(trendData)`);
     await new Promise(r=>setTimeout(r,700));
     const clickPoint=await evaluate(`(()=>{const c=Object.values(Chart.instances)[0];c.canvas.scrollIntoView({block:'center'});const r=c.canvas.getBoundingClientRect(),p=c.getDatasetMeta(0).data[2];return {x:r.left+p.x,y:r.top+p.y};})()`);

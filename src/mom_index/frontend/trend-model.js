@@ -1,7 +1,23 @@
 /* Shared by browser and offline regression checks. No network or DOM access. */
 (function(root) {
   const dayMs = 86400000;
-  const metricNames = {index:'综合指数',buy:'买入表达评分',sell:'卖出表达评分'};
+  const metrics = {
+    index:{label:'综合指数',unit:'分'},
+    buy:{label:'买入表达评分',unit:'分'},
+    sell:{label:'卖出表达评分',unit:'分'},
+    recentCount:{label:'近期有效样本量',unit:'条',recent:true},
+    recentRatio:{label:'近期样本占比',unit:'%',recent:true},
+    recentBuy:{label:'近期买入表达占比',unit:'%',recent:true,direction:'buy'},
+    recentSell:{label:'近期卖出表达占比',unit:'%',recent:true,direction:'sell'},
+    recentNeutral:{label:'近期方向未确认占比',unit:'%',recent:true,direction:'neutral'},
+  };
+  function metricDefinition(point,metric) {
+    if (!point?.definition_id) return null;
+    if (!metrics[metric]?.recent) return point.definition_id;
+    const observation = point.recent_observation;
+    if (!observation?.version || !observation.time_basis || !observation.window_hours) return null;
+    return JSON.stringify([point.definition_id,observation.version,observation.time_basis,observation.window_hours]);
+  }
   function validDay(day) {
     return typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) &&
       Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0,10) === day;
@@ -13,9 +29,35 @@
     return `${get('year')}-${get('month')}-${get('day')}`;
   }
   function valueFor(point,metric) {
+    if (metrics[metric]?.recent) {
+      const o = point?.recent_observation;
+      if (!o || !['ok','insufficient'].includes(o.status) || point.quality?.status === 'collection_failed') return null;
+      if (!Number.isInteger(o.recent_count) || !Number.isInteger(o.valid_count)
+          || o.recent_count < 0 || o.recent_count > o.valid_count) return null;
+      if (metric === 'recentCount') return o.recent_count;
+      if (metric === 'recentRatio') return o.valid_count > 0 ? Math.round(o.recent_count / o.valid_count * 10000) / 100 : null;
+      if (o.status !== 'ok' || !o.recent_count) return null;
+      const counts = ['buy','sell','neutral'].map(key=>o.directions?.[key]);
+      if (!counts.every(count=>Number.isInteger(count) && count >= 0) || counts.reduce((a,b)=>a+b,0) !== o.recent_count) return null;
+      return Math.round(o.directions[metrics[metric].direction] / o.recent_count * 10000) / 100;
+    }
     if (!point || point.quality?.status !== 'ok' || !Number.isFinite(point.index)) return null;
     const value = metric === 'index' ? point.index : point.details?.[metric === 'buy' ? 'mom_buy_index' : 'mom_sell_index'];
     return Number.isFinite(value) ? value : null;
+  }
+  function qualityExplanation(point,source) {
+    const q = point?.quality;
+    if (!q || !q.status) return '未记录样本质量';
+    if (q.status === 'stale' && Number.isFinite(q.valid_fresh_count) && q.valid_count > 0) {
+      const ratio = (q.valid_fresh_count / q.valid_count * 100).toFixed(1);
+      const prefix = q.collection_status === 'ok' ? '抓取成功，' : '';
+      return `${prefix}近期有效样本 ${q.valid_fresh_count}/${q.valid_count}（${ratio}%），实际占比低于 50%。`;
+    }
+    if (q.status === 'collection_failed' && (source?.error_type || q.collection_error_type) === 'IdentityChallengeError') {
+      return '股吧要求身份核验，暂停该板块采集。';
+    }
+    if (q.status === 'ok') return '正式指数样本质量合格。';
+    return (q.reasons || []).join('；') || '采集或样本质量未通过检查。';
   }
   function buildTrend(data,options,today=todayShanghai()) {
     const records = (data.sector_history?.[options.sector] || []).filter(p=>validDay(p.date));
@@ -33,18 +75,19 @@
     const dates = [];
     for (let day=start;day<=end;day=offset(day,1)) dates.push(day);
     const points = dates.map(date=>byDay.get(date) || {date,index:null,missing:true});
-    const metric = metricNames[options.metric] ? options.metric : 'index';
+    const metric = Object.hasOwn(metrics,options.metric) ? options.metric : 'index';
     const values = points.map(p=>valueFor(p,metric));
     const samples = points.map(p=>Number.isFinite(p.quality?.valid_count) ? p.quality.valid_count : null);
     const valid = values.map((value,i)=>value === null ? -1 : i).filter(i=>i>=0);
     let comparison = null;
     if (valid.length>=2) {
-      const first=valid[0],last=valid[valid.length-1],definition=points[first].definition_id;
-      if (definition && points.slice(first,last+1).every((p,i)=>p.definition_id===definition && values[first+i]!==null)) {
-        comparison={from:dates[first],to:dates[last],delta:Math.round((values[last]-values[first])*10)/10};
+      const first=valid[0],last=valid[valid.length-1],definition=metricDefinition(points[first],metric);
+      if (definition && points.slice(first,last+1).every((p,i)=>metricDefinition(p,metric)===definition && values[first+i]!==null)) {
+        const precision = metrics[metric].recent ? 100 : 10;
+        comparison={from:dates[first],to:dates[last],delta:Math.round((values[last]-values[first])*precision)/precision};
       }
     }
-    return {start,end,dates,points,values,samples,comparison,metric,label:metricNames[metric],
+    return {start,end,dates,points,values,samples,comparison,metric,...metrics[metric],
       recordedCount:points.filter(p=>!p.missing).length,validCount:valid.length,
       prices:dates.map(date=>{
         const anchor=captured.filter(point=>point.date<=date).at(-1) || captured[0];
@@ -53,7 +96,7 @@
           && Number.isFinite(priceByDay.get(date)) ? priceByDay.get(date) : null;
       })};
   }
-  const api={buildTrend,todayShanghai,valueFor};
+  const api={buildTrend,todayShanghai,valueFor,metricDefinition,qualityExplanation};
   root.TrendModel=api;
   if (typeof module !== 'undefined' && module.exports) module.exports=api;
 })(globalThis);
