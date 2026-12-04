@@ -78,6 +78,19 @@
     if (q.status === 'ok') return '正式指数样本质量合格。';
     return (q.reasons || []).join('；') || '采集或样本质量未通过检查。';
   }
+  function scoreAxisMax(history, metric, start, end) {
+    let peak = 30;
+    // Use the same scale for every board in the chosen metric and date range.
+    for (const records of Object.values(history || {})) {
+      for (const point of records) {
+        if (validDay(point.date) && point.date >= start && point.date <= end) {
+          const value = valueFor(point, metric);
+          if (value !== null) peak = Math.max(peak, value);
+        }
+      }
+    }
+    return Math.ceil(peak / 10) * 10;
+  }
   function buildTrend(data,options,today=todayShanghai()) {
     const records = (data.sector_history?.[options.sector] || []).filter(p=>validDay(p.date));
     const prices = (data.price_history?.[options.sector] || []).filter(p=>validDay(p.date));
@@ -108,6 +121,7 @@
       }
     }
     return {start,end,dates,points,values,samples,comparison,metric,...metrics[metric],
+      scoreAxisMax:metrics[metric].unit === '分' ? scoreAxisMax(data.sector_history,metric,start,end) : undefined,
       recordedCount:points.filter(p=>!p.missing).length,validCount:valid.length,staleCount,
       prices:dates.map(date=>{
         const anchor=captured.filter(point=>point.date<=date).at(-1) || captured[0];

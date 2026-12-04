@@ -66,3 +66,14 @@ assert.deepEqual(snapshotView.values,[40,17.2,55]);
 assert.equal(snapshotView.staleCount,1);
 assert.equal(snapshotView.comparison,null,'样本偏旧的评分不参与区间变化');
 assert.deepEqual(buildTrend(data,options,'2026-11-08').values,[40,null,55]);
+
+const axisData={sector_history:{
+  gold:[point('2026-11-01',17)],
+  chip:[point('2026-11-01',21.2),point('2026-11-07',90)],
+}};
+const scoreOptions={...options,metric:'snapshot'};
+assert.equal(buildTrend(axisData,scoreOptions,'2026-11-08').scoreAxisMax,30);
+axisData.sector_history.chip[0].index=37.2;
+assert.equal(buildTrend(axisData,scoreOptions,'2026-11-08').scoreAxisMax,40);
+assert.equal(buildTrend(axisData,{...scoreOptions,sector:'chip'},'2026-11-08').scoreAxisMax,40);
+assert.equal(buildTrend(axisData,{...scoreOptions,metric:'recentRatio'},'2026-11-08').scoreAxisMax,undefined);

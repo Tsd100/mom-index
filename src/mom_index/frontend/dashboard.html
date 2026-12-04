@@ -773,7 +773,7 @@ function renderCharts(data) {
         },
         scales: {
           y: {
-            min: 0, ...(trendView.unit === '条' ? {} : {max:100}), position: 'left',
+            min: 0, max: trendView.unit === '%' ? 100 : trendView.scoreAxisMax, position: 'left',
             grid: { color: '#33415533' },
             ticks: { color: '#64748b' },
             title: { display: true, text: trendView.label, color: '#64748b' },

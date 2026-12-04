@@ -142,14 +142,17 @@ try {
     assert.deepEqual(chartData.labels, ['2026-10-13', '2026-10-14', '2026-10-15'], '应保留完整日期和缺采集日');
     assert.deepEqual(chartData.series[0], [null, null, 45], '缺少情绪记录的价格日应保持空值');
     assert.deepEqual(chartData.series[1], [8, 9, 8.5]);
+    assert.equal(await evaluate(`Chart.getChart('chart-gold').scales.y.max`),60,'评分纵轴应按区间内所有板块的最高分扩展');
     await evaluate(`document.getElementById('trend-day').value='2026-10-14';document.getElementById('trend-day').dispatchEvent(new Event('change'))`);
     assert(await evaluate(`document.getElementById('trend-detail').textContent.includes('没有已核验')`),'缺日被伪装成历史快照');
     await evaluate(`document.getElementById('trend-sector').value='chip';document.getElementById('trend-sector').dispatchEvent(new Event('change'))`);
     assert.equal(await evaluate(`Object.values(Chart.instances)[0].data.datasets[0].data.at(-1)`),55,'板块切换失败');
+    assert.equal(await evaluate(`Chart.getChart('chart-chip').scales.y.max`),60,'切换板块不应改变评分纵轴');
     await evaluate(`document.getElementById('trend-sector').value='gold';document.getElementById('trend-metric').value='buy';renderCharts(trendData)`);
     assert.equal(await evaluate(`Object.values(Chart.instances)[0].data.datasets[0].data.at(-1)`),20,'指标切换失败');
     await evaluate(`document.getElementById('trend-metric').value='recentBuy';renderCharts(trendData)`);
     assert.equal(await evaluate(`Object.values(Chart.instances)[0].data.datasets[0].data.at(-1)`),50,'近期方向占比未接入图表');
+    assert.equal(await evaluate(`Chart.getChart('chart-gold').scales.y.max`),100,'百分比图维持 0–100%');
     await evaluate(`document.getElementById('trend-metric').value='recentCount';renderCharts(trendData)`);
     assert(await evaluate(`Object.values(Chart.instances)[0].scales.y.max>=108`),'近期样本数被100上限截断');
     await evaluate(`document.getElementById('trend-metric').value='index';renderCharts(trendData)`);
