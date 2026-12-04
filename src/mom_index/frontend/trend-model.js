@@ -2,6 +2,7 @@
 (function(root) {
   const dayMs = 86400000;
   const metrics = {
+    snapshot:{label:'样本观察评分',unit:'分'},
     index:{label:'综合指数',unit:'分'},
     buy:{label:'买入表达评分',unit:'分'},
     sell:{label:'卖出表达评分',unit:'分'},
@@ -28,7 +29,25 @@
     const get = type => parts.find(p=>p.type===type).value;
     return `${get('year')}-${get('month')}-${get('day')}`;
   }
+  function snapshotValue(point) {
+    if (point?.quality?.status === 'ok') return valueFor(point,'index');
+    const q = point?.quality;
+    const components = point?.score_components;
+    if (q?.status !== 'stale' || q.collection_status !== 'ok' || q.failed_sources?.length
+        || !Number.isInteger(q.valid_count) || q.valid_count < 30 || !point.definition_id
+        || components?.version !== 'weighted-features-v1') return null;
+
+    // Older snapshots retain the unrounded weighted contributions even when the formal score is null.
+    const values = components.values;
+    const parts = ['feature_share','feature_strength','emotion_extremity','feature_purity'].map(key=>values?.[key]);
+    if (!parts.every(value=>Number.isFinite(value) && value >= 0)) return null;
+    const score = Math.min(100, parts.reduce((total, part)=>total + part));
+    // Match Python round(score, 1) for the exactly representable quarter-point ties.
+    return Number.isInteger(score * 4) && !Number.isInteger(score * 2)
+      ? Math.round(score * 5) / 5 : Number(score.toFixed(1));
+  }
   function valueFor(point,metric) {
+    if (metric === 'snapshot') return snapshotValue(point);
     if (metrics[metric]?.recent) {
       const o = point?.recent_observation;
       if (!o || !['ok','insufficient'].includes(o.status) || point.quality?.status === 'collection_failed') return null;
@@ -75,12 +94,13 @@
     const dates = [];
     for (let day=start;day<=end;day=offset(day,1)) dates.push(day);
     const points = dates.map(date=>byDay.get(date) || {date,index:null,missing:true});
-    const metric = Object.hasOwn(metrics,options.metric) ? options.metric : 'index';
+    const metric = Object.hasOwn(metrics,options.metric) ? options.metric : 'snapshot';
     const values = points.map(p=>valueFor(p,metric));
     const samples = points.map(p=>Number.isFinite(p.quality?.valid_count) ? p.quality.valid_count : null);
     const valid = values.map((value,i)=>value === null ? -1 : i).filter(i=>i>=0);
+    const staleCount = metric === 'snapshot' ? valid.filter(i=>points[i].quality.status === 'stale').length : 0;
     let comparison = null;
-    if (valid.length>=2) {
+    if (valid.length>=2 && staleCount===0) {
       const first=valid[0],last=valid[valid.length-1],definition=metricDefinition(points[first],metric);
       if (definition && points.slice(first,last+1).every((p,i)=>metricDefinition(p,metric)===definition && values[first+i]!==null)) {
         const precision = metrics[metric].recent ? 100 : 10;
@@ -88,7 +108,7 @@
       }
     }
     return {start,end,dates,points,values,samples,comparison,metric,...metrics[metric],
-      recordedCount:points.filter(p=>!p.missing).length,validCount:valid.length,
+      recordedCount:points.filter(p=>!p.missing).length,validCount:valid.length,staleCount,
       prices:dates.map(date=>{
         const anchor=captured.filter(point=>point.date<=date).at(-1) || captured[0];
         const node=prices.find(point=>point.date===date);

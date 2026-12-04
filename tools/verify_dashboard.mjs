@@ -160,6 +160,29 @@ try {
     await new Promise(r=>setTimeout(r,150));
     assert.equal(await evaluate(`document.getElementById('trend-day').value`),'2026-10-15','点选趋势图未联动日期');
     assert(await evaluate(`document.getElementById('trend-detail').textContent.includes('518880')`),'历史标的详情未显示');
+    const observationChart = await evaluate(`(() => {
+      const data = structuredClone(trendData);
+      const strong = data.sector_history.gold[0];
+      const stale = {...strong,date:'2026-10-14',index:null,
+        quality:{status:'stale',collection_status:'ok',valid_count:216,valid_fresh_count:46},
+        score_components:{version:'weighted-features-v1',
+          values:{feature_share:5,feature_strength:8,emotion_extremity:2,feature_purity:2}}};
+      const failed = {...stale,date:'2026-10-13',quality:{status:'collection_failed'}};
+      data.sector_history.gold = [failed,stale,strong];
+      document.getElementById('trend-metric').value='snapshot';
+      renderCharts(data);
+      renderTrendDetail(stale.date);
+      const chart=Chart.getChart('chart-gold');
+      return {data:chart.data.datasets[0].data,segments:chart.getDatasetMeta(0).dataset.segments,
+        detail:document.getElementById('trend-detail').textContent,
+        summary:document.getElementById('trend-summary').textContent};
+    })()`);
+    assert.deepEqual(observationChart.data,[null,17,45],'缺口、偏旧评分和正式值应各自正确显示');
+    assert.deepEqual(observationChart.segments.map(s=>[s.start,s.end,s.style.borderDash]),[[1,2,[6,4]]],
+      '偏旧点应实际绘出虚线，且不可跨采集失败日期');
+    assert.match(observationChart.detail,/样本观察评分 17 分.*样本偏旧/);
+    assert.match(observationChart.summary,/可观察 2 天，其中样本偏旧 1 天/);
+    await evaluate(`document.getElementById('trend-metric').value='index';renderCharts(trendData)`);
     const segmentColors = await evaluate(`(() => {
       const a={index:30,definition_id:'v1'}, b={index:60,definition_id:'v1'}, failed={index:null,definition_id:'v1'}, changed={index:45,definition_id:'v2'};
       return [emotionSegmentColor([a,null,b],0,2,'#abc'), emotionSegmentColor([a,failed,b],0,2,'#abc'), emotionSegmentColor([a,null,changed],0,2,'#abc')];

@@ -206,7 +206,7 @@ body {
 
   <section class="daily-summary" id="trend-workspace">
     <h2>板块趋势</h2>
-    <p>按自然日查看历史快照。空白表示缺采集或样本不合格，规则切换处断线；历史数值不代表当前判断。</p>
+    <p>按自然日查看历史快照。观察评分用实线表示样本合格，虚线和菱形表示样本偏旧。无可用数据或采样口径变化时断线。</p>
     <div class="trend-boards" id="trend-boards"></div>
     <div class="trend-controls">
       <label>板块<select id="trend-sector"></select></label>
@@ -214,6 +214,7 @@ body {
       <label>开始日期<input id="trend-start" type="date"></label>
       <label>结束日期<input id="trend-end" type="date"></label>
       <label>观察指标<select id="trend-metric">
+        <option value="snapshot">样本观察评分</option>
         <optgroup label="正式指数"><option value="index">综合指数</option><option value="buy">买入表达评分</option><option value="sell">卖出表达评分</option></optgroup>
         <optgroup label="近期样本观察">
           <option value="recentCount">近期有效样本量</option><option value="recentRatio">近期样本占比</option>
@@ -605,8 +606,7 @@ function setupTrendControls(data) {
   document.getElementById('trend-boards').replaceChildren(...keys.map(key=>{
     const button=document.createElement('button');
     button.type='button';button.setAttribute('aria-pressed',String(key===selector.value));
-    const current=data.latest?.sectors?.[key];
-    button.textContent=`${SECTOR_NAMES[key] || key} · ${current?.index ?? '—'}`;
+    button.textContent=SECTOR_NAMES[key] || key;
     button.onclick=()=>{selector.value=key;renderCharts(trendData);};return button;
   }));
   for (const id of ['trend-start','trend-end','trend-day']) document.getElementById(id).max=TrendModel.todayShanghai();
@@ -623,6 +623,10 @@ function renderTrendDetail(day) {
   panel.innerHTML+=`<p>历史快照 · 综合指数 ${escapeHtml(TrendModel.valueFor(point,'index') ?? '—')} · 买入表达 ${escapeHtml(TrendModel.valueFor(point,'buy') ?? '—')} · 卖出表达 ${escapeHtml(TrendModel.valueFor(point,'sell') ?? '—')}</p>
     <p>有效样本 ${escapeHtml(quality.valid_count ?? '未记录')} · 近期有效 ${escapeHtml(quality.valid_fresh_count ?? '未记录')}。 ${escapeHtml(TrendModel.qualityExplanation(point,source))}</p>
     <p>采集完成：${escapeHtml(point.observed_at || '未记录')}；标的 ${escapeHtml(point.instrument?.etf || '未记录')}；口径 ${escapeHtml(point.definition_id?.slice(0,12) || '未记录')}。</p>`;
+  const snapshot = TrendModel.valueFor(point,'snapshot');
+  if (quality.status === 'stale' && snapshot !== null) {
+    panel.innerHTML += `<p>样本观察评分 ${snapshot} 分（样本偏旧，仅供趋势观察）。</p>`;
+  }
   const recentMetrics = ['recentCount','recentRatio','recentBuy','recentSell','recentNeutral'].map(metric=>TrendModel.valueFor(point,metric));
   const [count,ratio,buy,sell,neutral] = recentMetrics;
   if (count !== null) {
@@ -654,8 +658,12 @@ function renderCharts(data) {
   if (options.range!=='custom') {document.getElementById('trend-start').value=trendView.start;document.getElementById('trend-end').value=trendView.end;}
   document.getElementById('trend-start').disabled=options.range!=='custom';document.getElementById('trend-end').disabled=options.range!=='custom';
   const comparison=trendView.comparison;
-  summary.textContent=`${trendView.start} 至 ${trendView.end} · 已采集 ${trendView.recordedCount}/${trendView.dates.length} 天 · 指标有效 ${trendView.validCount} 天。`+
-    (comparison ? `同口径连续记录 ${comparison.from} → ${comparison.to}：${comparison.delta>0?'+':''}${comparison.delta} ${trendView.unit==='%'?'个百分点':trendView.unit}。` : '缺少连续同口径记录，暂不计算区间变化。')+
+  const coverage = trendView.metric === 'snapshot'
+    ? `可观察 ${trendView.validCount} 天，其中样本偏旧 ${trendView.staleCount} 天`
+    : `指标有效 ${trendView.validCount} 天`;
+  summary.textContent=`${trendView.start} 至 ${trendView.end} · 已记录 ${trendView.recordedCount}/${trendView.dates.length} 天 · ${coverage}。`+
+    (comparison ? `同口径连续记录 ${comparison.from} → ${comparison.to}：${comparison.delta>0?'+':''}${comparison.delta} ${trendView.unit==='%'?'个百分点':trendView.unit}。`
+      : trendView.staleCount ? '偏旧样本仅供观察，暂不计算区间变化。' : '缺少连续同口径记录，暂不计算区间变化。')+
     (trendView.validCount===1 ? '仅一个有效数据点，尚不能形成趋势。' : '');
   if (trendView.recent) summary.textContent += ' 近期曲线使用各日采集快照的时间窗口。方向分布仅展示达到近期观察门槛的日期。';
   if (document.getElementById('trend-price').checked && !trendView.prices.some(value=>value!==null)) summary.textContent+=' 所选区间没有可叠加的同标的核验行情。';
@@ -664,11 +672,15 @@ function renderCharts(data) {
   dayPicker.value=day;renderTrendDetail(day);
   if (!trendView.recordedCount) {chartsContainer.textContent='该范围尚无情绪采集记录，可切换时间范围或等待后续采集。';return;}
   const history = data.sector_history || {};
-  const priceHistory = data.price_history || {};
   const realDates = new Set(data.real_dates || []);
   const priceRealDates = new Set(data.price_real_dates || Array.from(realDates));
-  
-  Object.entries(history).filter(([key])=>key===options.sector).forEach(([sector]) => {
+  const showPrice = document.getElementById('trend-price').checked && trendView.prices.some(value=>value!==null);
+  if (!trendView.validCount) {
+    chartsContainer.textContent = trendView.metric === 'snapshot'
+      ? '所选区间没有可用的观察评分。可切换板块、日期或查看近期有效样本量。'
+      : '所选区间没有符合该指标要求的记录，可切换到「样本观察评分」或「近期有效样本量」。';
+  }
+  Object.entries(history).filter(([key])=>key===options.sector && (trendView.validCount || showPrice)).forEach(([sector]) => {
     const records=trendView.points;
     if (!records.length) return;
     
@@ -694,6 +706,7 @@ function renderCharts(data) {
     const emotionVals = trendView.values;
     const priceVals = dates.map(day => priceMap[day] ?? null);
     const hasPrice = priceVals.some(v => v !== null);
+    const isStale = i => trendView.metric === 'snapshot' && records[i]?.quality?.status === 'stale';
     
     activeCharts.push(new Chart(ctx, {
       type: 'line',
@@ -707,12 +720,13 @@ function renderCharts(data) {
           borderWidth: 2,
           fill: false,
           tension: 0,
-          spanGaps: true,
-          pointRadius: 2,
+          spanGaps: false,
+          pointRadius: ctx => isStale(ctx.dataIndex) ? 3 : 2,
+          pointStyle: ctx => isStale(ctx.dataIndex) ? 'rectRot' : 'circle',
           pointHoverRadius: 5,
           yAxisID: 'y',
           segment: {
-            borderDash: ctx => realDates.has(dates[ctx.p0DataIndex]) ? undefined : [6, 4],
+            borderDash: ctx => isStale(ctx.p0DataIndex) || isStale(ctx.p1DataIndex) ? [6, 4] : [],
             borderColor: ctx => emotionSegmentColor(emotionRecords, ctx.p0DataIndex, ctx.p1DataIndex, color),
           },
         }].concat(hasPrice ? {
@@ -752,7 +766,7 @@ function renderCharts(data) {
                 const tag = set.has(dates[ctx.dataIndex]) ? '' : '（模拟）';
                 return ctx.dataset.yAxisID === 'y1'
                   ? `ETF ${data.instruments?.[sector]?.etf || '未核验'} 价格: ${ctx.parsed.y}${tag}`
-                  : `${trendView.label}: ${ctx.parsed.y}${trendView.unit}${tag}`;
+                  : `${trendView.label}: ${ctx.parsed.y}${trendView.unit}${isStale(ctx.dataIndex) ? '（样本偏旧）' : ''}${tag}`;
               }
             }
           }

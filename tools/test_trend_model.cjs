@@ -48,3 +48,21 @@ data.sector_history.gold=[{...recent,date:options.start},{...recent,date:'2026-1
 assert.equal(buildTrend(data,{...options,metric:'recentBuy'},'2026-11-08').comparison,null);
 const failed = {...recent,quality:{status:'collection_failed'}};
 assert.equal(valueFor(failed,'recentCount'),null);
+
+// Older production snapshots suppress the index but retain its unrounded contributions.
+const staleSnapshot = {...recent, score_components:{version:'weighted-features-v1',
+  values:{feature_share:5.125,feature_strength:8,emotion_extremity:2,feature_purity:2.125}}};
+assert.equal(valueFor(staleSnapshot,'snapshot'),17.2);
+assert.equal(valueFor(staleSnapshot,'index'),null);
+assert.equal(valueFor({...staleSnapshot,quality:{...staleSnapshot.quality,collection_status:'partial'}},'snapshot'),null);
+assert.equal(valueFor({...staleSnapshot,quality:{...staleSnapshot.quality,status:'unknown_time'}},'snapshot'),null);
+assert.equal(valueFor({...staleSnapshot,quality:{...staleSnapshot.quality,valid_count:29}},'snapshot'),null);
+assert.equal(valueFor({...staleSnapshot,score_components:{...staleSnapshot.score_components,version:'other'}},'snapshot'),null);
+assert.equal(valueFor({...staleSnapshot,definition_id:null},'snapshot'),null);
+assert.equal(valueFor(recent,'snapshot'),null);
+data.sector_history.gold = [point(options.start), {...staleSnapshot,date:'2026-11-02'}, point(options.end,55)];
+const snapshotView=buildTrend(data,{...options,metric:'snapshot'},'2026-11-08');
+assert.deepEqual(snapshotView.values,[40,17.2,55]);
+assert.equal(snapshotView.staleCount,1);
+assert.equal(snapshotView.comparison,null,'样本偏旧的评分不参与区间变化');
+assert.deepEqual(buildTrend(data,options,'2026-11-08').values,[40,null,55]);
