@@ -1,5 +1,5 @@
 x-mom-image: &mom-image
-  image: mom-index:2026.11.08.1
+  image: mom-index:2026.12.17.1
   build:
     context: .
     dockerfile: docker/Dockerfile

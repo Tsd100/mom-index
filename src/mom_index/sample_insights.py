@@ -41,6 +41,32 @@ def recent_observation(posts, results, quality, now=None):
                               if status == 'ok' else None}
 
 
+def window_scores(posts, results, quality, now):
+    """本轮快照内分窗去重，不把存量样本当成完整的全站发帖量。"""
+    from mom_index.analyzer.index_calculator import compute_sector_index
+    analyzed = {f'{r.platform}:{r.post_id}': r for r in results if r.level != '垃圾帖'}
+    ages = {}
+    for post in posts:
+        key = post_key(post)
+        if key not in analyzed or is_mock(post):
+            continue
+        timestamp = parse_list_time(post.get('list_updated_at') or post.get('date'), now)
+        if timestamp is not None and timestamp <= now:
+            age = (now - timestamp).total_seconds()
+            ages[key] = min(age, ages.get(key, age))
+    complete = (quality.get('collection_status') == 'ok' and not quality.get('failed_sources')
+                and quality.get('status') != 'collection_failed')
+    windows = {}
+    for hours in (24, 72, 168):
+        subset = [analyzed[key] for key, age in ages.items() if age <= hours * 3600]
+        status = 'source_unavailable' if not complete else 'ok' if len(subset) >= MIN_POSTS else 'insufficient'
+        windows[str(hours)] = {
+            'version':'snapshot-window-v1', 'count':len(subset), 'status':status,
+            'score':compute_sector_index(subset)['index'] if status == 'ok' else None,
+        }
+    return windows
+
+
 def component_change(current, previous):
     unavailable = {'status':'unavailable', 'reason':'缺少同版本完整分量或分量与总分不一致'}
     values = []

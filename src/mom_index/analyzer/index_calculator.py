@@ -9,7 +9,7 @@ import os
 from copy import deepcopy
 from mom_index.instruments import SECTORS, record_instrument
 from mom_index.provenance import verified_record, now_local, SCHEMA_VERSION
-from mom_index.sample_insights import COMPONENT_VERSION
+from mom_index.sample_insights import COMPONENT_VERSION, finite_number
 
 DATA_DIR = os.environ.get("MOM_INDEX_DATA_DIR",
     os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "data"))
@@ -163,15 +163,39 @@ def interpret_index(index: float) -> str:
         return "🔵 讨论特征评分很低 — 分档尚未校准"
 
 
+def _read_records(relative):
+    path = os.path.join(DATA_DIR, relative)
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding='utf-8') as handle:
+        return json.load(handle)['records']
+
+
+def _daily_rank(record):
+    # 选整次观测，避免跨运行拼接标的、口径和时间。质量相同取后写入者。
+    sectors = record.get('sectors', {}).values()
+    qualified = sum(s.get('quality', {}).get('status') == 'ok' and finite_number(s.get('index'))
+                    for s in sectors)
+    complete = sum(s.get('quality', {}).get('collection_status') == 'ok'
+                   and not s['quality'].get('failed_sources') for s in sectors)
+    return qualified, complete
+
+
+def _daily_records(rows):
+    daily, excluded = {}, []
+    for row in rows:
+        if not verified_record(row):
+            excluded.append(row)
+            continue
+        day = row['date']
+        if day not in daily or _daily_rank(row) >= _daily_rank(daily[day]):
+            daily[day] = row
+    return sorted([*daily.values(), *excluded], key=lambda row: row['date'])
+
+
 def load_history() -> Dict:
-    """合并读取旧历史与独立生产历史；是否核验由消费者明确筛选。"""
-    records = []
-    for relative in ('history.json', 'production/history.json'):
-        path = os.path.join(DATA_DIR, relative)
-        if os.path.exists(path):
-            with open(path, encoding='utf-8') as handle:
-                records.extend(json.load(handle).get('records', []))
-    return {'records': sorted(records, key=lambda r: r['date'])}
+    return {'records': _daily_records(_read_records('history.json') +
+                                      _read_records('production/history.json'))}
 
 
 def save_history(history: Dict, production=False):
@@ -192,7 +216,7 @@ def add_record(sector_indices: Dict[str, Dict], analysis_results: Dict, prices: 
             if sid in sector_indices:
                 sector_indices[sid]["price"] = price
     
-    history = {"records": [r for r in load_history()["records"] if verified_record(r)]}
+    production = _read_records('production/history.json')
     
     record = {
         "date": now_local().strftime("%Y-%m-%d"),
@@ -202,15 +226,7 @@ def add_record(sector_indices: Dict[str, Dict], analysis_results: Dict, prices: 
         "sectors": sector_indices,
     }
     
-    # 如果今天已有记录，更新而非新增
-    today = record["date"]
-    existing = [r for r in history["records"] if r["date"] == today and verified_record(r)]
-    if existing:
-        history["records"] = [r for r in history["records"] if r["date"] != today or not verified_record(r)]
-    
-    history["records"].append(record)
-    history["records"].sort(key=lambda r: r["date"])
-    save_history(history, production=True)
+    save_history({'records': _daily_records([*production, record])}, production=True)
 
 
 def get_dashboard_data() -> Dict:
@@ -255,6 +271,7 @@ def get_dashboard_data() -> Dict:
                     "quality": deepcopy(data.get('quality', {})),
                     "details": deepcopy(data.get('details', {})),
                     "recent_observation": deepcopy(data.get('recent_observation')),
+                    "window_scores": deepcopy(data.get('window_scores', {})),
                     "top_newbie_posts": deepcopy(data.get('top_newbie_posts', [])),
                     "instrument": record_instrument(r, sector) or {},
                     "observed_at": r.get('provenance', {}).get('finished_at'),
@@ -286,14 +303,30 @@ def get_dashboard_data() -> Dict:
             fetched = datetime.fromisoformat(market['fetched_at']).astimezone(SHANGHAI)
             if datetime.fromisoformat(market['fetched_at']).tzinfo is None:
                 raise ValueError('UnknownMarketTimezone')
+            coverage = {}
             for sector, cfg in SECTORS.items():
-                node = market.get('instruments', {}).get(cfg['etf'], {})
-                if node.get('rows_hash') != digest(node.get('rows', [])):
+                code = cfg['etf']
+                node = market.get('instruments', {}).get(code)
+                if node is None:
+                    failure = market.get('failures', {}).get(code, {})
+                    coverage[sector] = {'status':'missing', 'error_type':failure.get('type')}
                     continue
-                for row in completed_rows(node.get('rows', []), fetched):
-                    price_history[sector].append({'date': row['date'], 'price': row['close'], 'etf': cfg['etf']})
+                try:
+                    if node['rows_hash'] != digest(node['rows']):
+                        raise ValueError('InvalidRowsHash')
+                    rows = completed_rows(node['rows'], fetched)
+                except (ValueError, TypeError, KeyError, AttributeError, IndexError):
+                    coverage[sector] = {'status':'invalid'}
+                    continue
+                coverage[sector] = {'status':'ok' if rows else 'empty', 'count':len(rows),
+                                    'latest':rows[-1]['date'] if rows else None}
+                for row in rows:
+                    price_history[sector].append({'date': row['date'], 'price': row['close'], 'etf': code})
                     price_real_dates.add(row['date'])
-            market_status = {'status':'ok'}
+            available = sum(item['status'] == 'ok' for item in coverage.values())
+            market_status = {'status':'ok' if available == len(coverage) else
+                             'partial' if available else 'unavailable',
+                             'fetched_at':market['fetched_at'], 'sectors':coverage}
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
             price_history = {key: [] for key in SECTOR_NAMES}
             price_real_dates = set()
@@ -313,6 +346,28 @@ def get_dashboard_data() -> Dict:
         "price_real_dates": sorted(price_real_dates),
         "market_status": market_status,
     }
+    if market_status.get('sectors'):
+        from mom_index.market_data import add_display_prices
+        supplements = dict(market.get('display_prices') or {})
+        # 仅在对应行情批次当天读取独立的展示补充包，不改原行情或研究输入。
+        day = fetched.date().isoformat()
+        overlay = os.path.join(DATA_DIR, 'display_prices', day + '.json')
+        if os.path.isfile(overlay):
+            try:
+                with open(overlay, encoding='utf-8') as handle:
+                    extra = json.load(handle)
+                if extra['date'] == day and extra['hash'] == digest(extra['prices']):
+                    for code, node in extra['prices'].items():
+                        last = node['rows'][-1]
+                        if last['date'] == day and abs(last['close'] - node['checked_close']) <= 0.00501:
+                            supplements.setdefault(code, node)
+            except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+                pass
+        for code, node in supplements.items():
+            try:
+                add_display_prices(dashboard, {code:node}, fetched)
+            except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+                continue
     from mom_index.daily_summary import build_daily_summary
     dashboard['daily_summary'] = build_daily_summary(dashboard)
     from mom_index.sample_insights import quality_overview

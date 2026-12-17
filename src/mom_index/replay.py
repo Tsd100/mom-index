@@ -10,13 +10,14 @@ from pathlib import Path
 import sqlite3
 
 from mom_index.analyzer.llm_analyzer import analyze_post
+from mom_index.sample_insights import window_scores, recent_observation
 from mom_index.analyzer.index_calculator import compute_sector_index
 from mom_index.provenance import (SHANGHAI, now_local, prepare_posts, assess_valid_quality,
                                   verified_record, build_definition, digest,
                                   SCORING_RULE_VERSION, SAMPLING_RULE_VERSION,
                                   MIN_POSTS, FRESH_HOURS)
 
-REPLAY_RULE_VERSION = 'replay-v1'
+REPLAY_RULE_VERSION = 'replay-v2-windows'
 
 
 def sha(path):
@@ -75,7 +76,9 @@ def replay(db_path, output_root, runs_dir=None):
     rule['audit_id'] = code_audit_id
     rule['rule_hashes'] = source_rule_hashes
     rule['replay_code_hash'] = sha(__file__)
-    audit_hashes = {p.name: sha(p) for p in sorted(runs_dir.glob('*.json'))} if runs_dir.exists() else {}
+    def run_hashes():
+        return {p.name:sha(p) for p in runs_dir.glob('*.json') if not p.name.startswith('._')}
+    audit_hashes = run_hashes()
     version = digest([before, rows_digest, rule_id, code_audit_id, rule['replay_code_hash'], audit_hashes])[:24]
     target = output_root / version
     if target.exists():
@@ -87,7 +90,7 @@ def replay(db_path, output_root, runs_dir=None):
     for group, entries in sorted(grouped.items()):
         original = {}
         audit_path = runs_dir / (group + '.json')
-        if audit_path.exists():
+        if audit_path.name in audit_hashes and audit_path.parent == runs_dir:
             original = json.loads(audit_path.read_text(encoding='utf-8'))
         original_p = original.get('provenance', {})
         run_verified = (verified_record({'source': 'real', 'provenance': original_p})
@@ -114,11 +117,16 @@ def replay(db_path, output_root, runs_dir=None):
             matched = bool(old_q.get('sample_digest')) and old_q['sample_digest'] == quality['sample_digest']
             if not matched:
                 run_verified = False
+            quality['collection_status'] = old_q.get('collection_status','unknown')
+            quality['failed_sources'] = old_q.get('failed_sources', [])
             if old_q.get('collection_status') in ('failed', 'partial', 'empty') or old_q.get('failed_sources'):
                 quality.update(status='collection_failed', reasons=['原采集来源失败或不完整'])
             results = [analyze_post(post, sector) for post in accepted]
             quality = assess_valid_quality(accepted, results, quality, timestamp)
             result = compute_sector_index(results)
+            if matched and run_verified:
+                result['window_scores'] = window_scores(accepted, results, quality, timestamp)
+                result['recent_observation'] = recent_observation(accepted, results, quality, timestamp)
             cfg = original_cfg.get(sector, {})
             board = cfg.get('code', '')
             instrument = {**cfg, 'previous_price_etf': cfg.get('etf'), 'etf': board[2:]} if board.startswith('of') else {}
@@ -129,6 +137,10 @@ def replay(db_path, output_root, runs_dir=None):
             sectors[sector] = result
             analyses[sector] = [asdict(r) for r in results]
             details[sector] = {'sample_digest_matched': matched, 'sample_digest': quality['sample_digest']}
+        if not run_verified:
+            for sector_result in sectors.values():
+                sector_result.pop('window_scores', None)
+                sector_result.pop('recent_observation', None)
         records.append({'date': timestamp.date().isoformat(), 'timestamp': timestamp.isoformat(),
                         'source': 'reconstructed' if run_verified else 'reconstructed_unverified',
                         'provenance': {'schema_version': 2, 'run_id': group, 'mock_excluded': True,
@@ -142,7 +154,7 @@ def replay(db_path, output_root, runs_dir=None):
                                   'limitations': [] if run_verified else ['旧数据不能可靠复原单次采集、标的或来源证明；仅供审计研究']}})
     if sha(db_path) != before:
         raise RuntimeError('重算期间原始数据库变化，未发布结果，请在采集结束后重试')
-    if audit_hashes != ({p.name: sha(p) for p in sorted(runs_dir.glob('*.json'))} if runs_dir.exists() else {}):
+    if audit_hashes != run_hashes():
         raise RuntimeError('重算期间来源运行记录变化，未发布结果')
     target.mkdir(parents=True)
     (target / 'history.json').write_text(json.dumps({'records': records}, ensure_ascii=False, indent=2), encoding='utf-8')

@@ -10,7 +10,7 @@ assert(browser,'Provide an existing Chromium executable');
 const output=resolve('output');await mkdir(output,{recursive:true});
 const profile=await mkdtemp(join(output,'nas-qa-'));
 const health=await (await fetch(origin+'/healthz')).json();
-assert.equal(health.version,'2026.11.08.1');
+assert.equal(health.version,'2026.12.17.1');
 const child=spawn(browser,['--headless=new','--no-first-run','--no-default-browser-check',
   '--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank'],{stdio:'ignore',windowsHide:true});
 let ws;

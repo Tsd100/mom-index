@@ -215,18 +215,26 @@ class IntegrityTests(unittest.TestCase):
             self.assertEqual(second['latest']['sectors']['gold']['quality']['newly_seen_count'], 0)
             rows.extend([{'id':f'old_{i}', 'title':'小白请教还能买吗',
                           'date':'10-01 09:00', 'platform':'guba'} for i in range(60)])
-            mixed = pipeline.run_pipeline(publish=False)
-            self.assertIsNone(mixed['latest']['sectors']['gold']['index'])
-            self.assertEqual(mixed['latest']['sectors']['gold']['quality']['status'], 'stale')
-            self.assertEqual(mixed['latest']['sectors']['gold']['recent_observation']['status'], 'ok')
+            def attempt_sector(view):
+                run = view['last_attempt']['run_id']
+                audit = json.loads(Path(self.temp.name, 'runs', run + '.json').read_text(encoding='utf-8'))
+                self.assertEqual(view['latest'], second['latest'])
+                self.assertNotEqual(run, view['last_attempt']['selected_run_id'])
+                return audit['sectors']['gold']
+
+            mixed = attempt_sector(pipeline.run_pipeline(publish=False))
+            self.assertIsNone(mixed['index'])
+            self.assertEqual(mixed['quality']['status'], 'stale')
+            self.assertEqual(mixed['recent_observation']['status'], 'ok')
+            self.assertEqual(mixed['window_scores']['24']['count'], 35)
             del rows[35:]
             with patch.object(pipeline, 'collect_xhs', side_effect=RuntimeError('failed')), \
                  patch.dict('os.environ', {'RNODE_API_KEY': 'test-only'}):
-                third = pipeline.run_pipeline(publish=False)
-            self.assertIsNone(third['latest']['sectors']['gold']['index'])
-            self.assertIn('xhs', third['latest']['sectors']['gold']['quality']['failed_sources'])
-            self.assertEqual(third['latest']['sectors']['gold']['recent_observation']['status'], 'source_unavailable')
-            self.assertIsNone(third['latest']['sectors']['gold']['recent_observation']['directions'])
+                third = attempt_sector(pipeline.run_pipeline(publish=False))
+            self.assertIsNone(third['index'])
+            self.assertIn('xhs', third['quality']['failed_sources'])
+            self.assertEqual(third['recent_observation']['status'], 'source_unavailable')
+            self.assertIsNone(third['recent_observation']['directions'])
 
     def test_backtest_rejects_legacy_and_bad_quality(self):
         from mom_index import backtest

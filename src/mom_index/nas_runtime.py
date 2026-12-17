@@ -17,7 +17,8 @@ from mom_index.market_data import fetch_market
 from mom_index.pipeline import run_pipeline, publish_dashboard
 from mom_index.provenance import SHANGHAI, now_local
 
-VERSION = '2026.11.08.1'
+VERSION = '2026.12.17.1'
+BUILD = 'quality-replay-20261217.1'
 FRONTEND = Path(__file__).parent / 'frontend'
 
 
@@ -78,11 +79,15 @@ def collect_once(root, public):
         dashboard = run_pipeline(publish=False)
         publish_dashboard(dashboard, public)
         sectors = (dashboard.get('latest') or {}).get('sectors', {})
-        result['valid_sectors'] = sum(s.get('quality', {}).get('status') == 'ok' for s in sectors.values())
-        result['total_sectors'] = len(sectors)
-        if result['valid_sectors'] != len(sectors):
+        attempt = dashboard.get('last_attempt', {})
+        statuses = attempt.get('quality') or {
+            k:s.get('quality', {}).get('status') for k,s in sectors.items()}
+        result.update(valid_sectors=list(statuses.values()).count('ok'), total_sectors=len(statuses),
+                      identity_challenge=attempt.get('identity_challenge', False),
+                      retained_snapshot=attempt.get('run_id') != attempt.get('selected_run_id'))
+        if result['valid_sectors'] != len(statuses):
             result['status'] = 'partial'
-        if sectors and all(s.get('quality', {}).get('status') == 'collection_failed' for s in sectors.values()):
+        if statuses and all(status == 'collection_failed' for status in statuses.values()):
             result.update(status='failed', error_type='AllSourcesFailed')
     except Exception as error:
         result.update(status='failed', error_type=type(error).__name__)
@@ -157,7 +162,7 @@ def collector(root, public, daily='17:00', run_on_startup=True):
         if result.get('invocation_id') != invocation or (code != 0 and result.get('status') != 'failed'):
             result = {'status': 'failed', 'error_type': 'WorkerFailure', 'finished_at': now_local().isoformat()}
         state.update(status=result['status'], last_finished_at=result['finished_at'], result=result)
-        if result['status'] == 'failed':
+        if result['status'] == 'failed' and not result.get('identity_challenge'):
             count = state.get('retry_count', 0) + 1
             state.update(retry_count=count, retry_at=(now_local() + timedelta(minutes=15)).isoformat() if count <= 2 else None)
         else:
@@ -186,7 +191,7 @@ def make_web_server(public, host='0.0.0.0', port=8503):
                      '/data/dashboard_data.json': (public / 'dashboard_data.json', 'application/json; charset=utf-8'),
                      '/data/service_status.json': (public / 'service_status.json', 'application/json; charset=utf-8')}
             if path == '/healthz':
-                payload = json.dumps({'status': 'ok', 'version': VERSION}).encode()
+                payload = json.dumps({'status': 'ok', 'version': VERSION, 'build': BUILD}).encode()
                 content_type = 'application/json'
             elif path in files and files[path][0].is_file():
                 payload = files[path][0].read_bytes(); content_type = files[path][1]

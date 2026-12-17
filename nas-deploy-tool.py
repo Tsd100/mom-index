@@ -21,7 +21,7 @@ def package_source(destination, root=ROOT):
     source = root / 'src' / 'mom_index'
     for path in sorted(source.rglob('*')):
         relative = path.relative_to(source)
-        if not path.is_file() or path.is_symlink() or any(part in ('data', '__pycache__') for part in relative.parts):
+        if path.name.startswith('._') or not path.is_file() or path.is_symlink() or any(part in ('data', '__pycache__') for part in relative.parts):
             continue
         if path.suffix not in ('.py', '.html', '.js') and path.name != 'LICENSE.chartjs':
             continue
@@ -53,10 +53,10 @@ def finalize(destination):
     destination = Path(destination)
     files = {p.relative_to(destination).as_posix(): {'sha256': hashlib.sha256(p.read_bytes()).hexdigest(),
                                                   'size': p.stat().st_size}
-             for p in sorted(destination.rglob('*')) if p.is_file() and p.name != 'manifest.json'}
+             for p in sorted(destination.rglob('*')) if p.is_file() and not p.name.startswith('._') and p.name != 'manifest.json'}
     has_wheels = any((destination / 'offline-deps' / 'wheels').glob('*.whl'))
     manifest = {'package_type': 'application_with_linux_wheels' if has_wheels else 'source_only',
-                'version': '2026.11.08.1', 'platform': 'linux/amd64',
+                'version': '2026.12.17.1', 'platform': 'linux/amd64',
                 'python': '3.12', 'base_image': 'python:3.12-slim-bookworm', 'base_image_included': False,
                 'runtime_data_included': False, 'files': files}
     (destination / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -65,7 +65,7 @@ def finalize(destination):
         raise FileExistsError(archive)
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as output:
         for path in sorted(destination.rglob('*')):
-            if path.is_file():
+            if path.is_file() and not path.name.startswith('._'):
                 output.write(path, path.relative_to(destination).as_posix())
     return archive
 

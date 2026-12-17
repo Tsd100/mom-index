@@ -7,214 +7,179 @@
 <script src="vendor/chart.umd.min.js"></script>
 <script src="trend-model.js"></script>
 <style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: #0f172a;
-  color: #e2e8f0;
-  min-height: 100vh;
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--ink:#182540;--muted:#5d6d85;--line:#e2e7ef;--blue:#3756d4;--soft:#eef2ff;--paper:#fff}
+html{scroll-padding-top:calc(var(--header-height, 94px) + 12px)}
+body{background:#f4f6fa;color:var(--ink);font:14px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+button,select,input{font:inherit;color:inherit;accent-color:var(--blue)}
+button,select,summary,input[type=checkbox]{cursor:pointer}
+a{color:var(--blue);text-decoration:none}
+a:hover,summary:hover{color:#213cb4}
+:focus-visible{outline:3px solid #9db4fc;outline-offset:2px}
+.header{position:sticky;top:0;z-index:20;background:white;border-bottom:1px solid var(--line)}
+.mast,.container{width:min(1336px,94%);margin:auto}
+.mast,.brand,nav,.tools,.section-head,.selector,.plot-title,.coverage-strip>div,.sector-head{display:flex;align-items:center}
+.mast{min-height:68px;gap:5%}
+.brand{gap:11px}
+.brand svg{width:36px;height:36px}
+h1{font-size:20px;letter-spacing:.02em}
+nav{gap:28px;align-self:stretch}
+nav a{color:var(--muted);height:100%;display:flex;align-items:center;border-bottom:3px solid transparent;padding-top:3px;font-weight:500}
+nav a:hover,nav a.current{color:var(--blue);border-color:var(--blue)}
+.tools{margin-left:auto;gap:18px;font-size:13px;color:var(--muted)}
+#update-time:before{content:"";display:inline-block;margin-right:9px;width:7px;height:7px;background:#8795aa;border-radius:50%}
+.tools button{background:white;border:1px solid var(--line);border-radius:9px;padding:8px;display:flex}
+.tools button:hover{background:var(--soft)}
+.container{padding:25px 0}
+.section-head,.plot-title,.sector-head{justify-content:space-between;gap:10px}
+.section-head h2{font-size:23px;letter-spacing:.02em}
+.section-head summary{font-size:13px;color:var(--muted)}
+details summary{color:var(--blue)}
+#diagnostics[open]{background:white;padding:15px;border:1px solid var(--line);border-radius:12px;margin:10px 0;overflow-wrap:anywhere}
+#diagnostics[open] summary{margin-bottom:10px}
+#diagnostics:not([open]){float:right;margin-top:9px}
+#diagnostics:not([open]) summary{color:var(--muted);font-size:13px}
+.mock-banner,#runtime-status{color:var(--muted);font-size:13px}
+.coverage-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:16px 0 8px}
+.coverage-strip>div,.panel,.daily-summary,.top-posts,.container>details:not(#diagnostics){border:1px solid var(--line);border-radius:16px;background:var(--paper);box-shadow:0 3px 7px #20346204}
+.coverage-strip>div{padding:18px 22px;gap:16px;color:var(--muted);font-size:13px}
+.coverage-strip svg{width:45px;height:45px;padding:11px;border-radius:14px;flex:none}
+.coverage-strip strong{display:block;color:var(--ink);font-size:29px;line-height:1.22;letter-spacing:-1px;margin-top:3px}
+.coverage-strip small{font-size:17px;color:#8391a7;font-weight:500;letter-spacing:0;margin-left:4px}
+#coverage p{font-size:12px;color:var(--muted);margin:10px 2px 19px}
+.workspace{display:grid;grid-template-columns:285px minmax(0,1fr);align-items:start;gap:18px;margin-bottom:18px}
+.panel{min-width:0;overflow:hidden}
+.sector-head{padding:19px 19px 15px;border-bottom:1px solid var(--line)}
+.sector-head small{font-size:12px;color:var(--muted)}
+h2{font-size:17px}h3{font-size:15px}
+.trend-boards{padding:6px 8px}
+.trend-boards button{display:grid;width:100%;grid-template-columns:1fr 76px 44px;align-items:center;gap:8px;padding:12px 11px;border:0;background:transparent;border-radius:9px;text-align:left;font-weight:500;font-size:14px}
+.trend-boards button:hover{background:#f6f8fd}
+.trend-boards button[aria-pressed=true]{color:var(--blue);background:var(--soft);font-weight:650}
+.trend-boards b{text-align:right;font-weight:600}
+.trend-boards svg{width:100%;height:26px}
+.aside-note{font-size:12px;color:var(--muted);padding:13px 18px;border-top:1px solid var(--line)}
+.plot{padding:21px 24px 24px}
+.plot-title{flex-wrap:wrap;margin-bottom:16px}
+.plot-title h2{font-size:21px}
+.plot-title small{font-size:12px;font-weight:400;color:var(--muted);margin-left:10px}
+.trend-controls,.selector{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.trend-controls label{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:7px;min-width:0}
+.trend-controls select,.trend-controls input:not([type=checkbox]){border-radius:8px;border:1px solid #dbe1eb;background:white;color:var(--ink);padding:7px 10px;max-width:100%;min-width:0}
+.trend-controls input[type=checkbox]{width:16px;height:16px}
+#periods{background:#f2f4f9;border-radius:9px;padding:4px;display:flex;gap:1px}
+#periods button{font-size:13px;border:0;background:none;color:var(--muted);padding:5px 12px;border-radius:6px;white-space:nowrap}
+#periods [aria-pressed=true]{background:white;box-shadow:0 1px 4px #2034621c;color:var(--blue);font-weight:600}
+#filters label:has(#trend-range),#filters label:has(#trend-sector),#filters label:has(input:disabled){display:none}
+#filters label:has(#trend-price){margin-left:auto}
+#filters{padding-bottom:16px;border-bottom:1px solid var(--line)}
+#trend-summary{margin:12px 0;font-size:12px}
+.charts{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.chart-box{min-width:0}.chart-box h3{font-size:14px;margin-bottom:8px}
+.plot-area{height:clamp(250px,24vw,328px);position:relative}
+.samples .plot-area{height:130px}
+.samples{border-top:1px solid var(--line);padding-top:15px}
+.samples h3{font-size:13px;color:var(--muted);font-weight:500}
+.chart-key{display:flex;flex-wrap:wrap;gap:16px;font-size:12px;color:var(--muted);margin-top:13px}
+.chart-key span:before{content:"";display:inline-block;vertical-align:middle;width:20px;border-top:2px solid var(--blue);margin-right:6px}
+.chart-key span+span:before{border-top-style:dashed}
+.date-picker{margin:20px 0 10px;border-top:1px solid var(--line);padding-top:18px}
+#trend-detail{background:#f7f9fd;border-radius:12px;padding:16px}
+#trend-detail h3{margin-bottom:6px}
+.daily-summary,.top-posts,.container>details:not(#diagnostics){padding:21px 24px;margin-bottom:16px;overflow-wrap:anywhere}
+.daily-summary h2,.top-posts h3{margin-bottom:7px}
+.daily-summary p,.summary-note,.plot p,.footer,.legend,.post-meta,.post-reason,.sc-extra,.sc-index,.detail-row,.index-label,.loading{font-size:13px;color:var(--muted);line-height:1.85}
+.summary-grid,.cards,.signals-panel{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr));gap:12px;margin:12px 0 18px}
+.summary-change,.card,.signal-chip{border:1px solid var(--line);background:white;border-radius:12px;padding:16px;min-width:0;overflow-wrap:anywhere;font-size:13px;line-height:1.9}
+.card{position:relative;overflow:hidden}
+.summary-change strong,.sc-title,.sector-name{font-weight:600;font-size:15px}
+.summary-evidence,.post-item,.detail-row{padding:10px 0;border-top:1px solid var(--line);margin-top:10px}
+.post-source,.summary-source{font-size:13px}
+.index-value{font-size:30px;font-weight:650}
+.detail-row{display:flex;justify-content:space-between}
+.post-badge{color:#8b4b12;background:#fff3df;border-radius:6px;padding:3px 7px;font-size:12px}
+.legend{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.legend-dot{width:8px;height:8px;display:inline-block;border-radius:50%;margin-right:4px}
+.footer{text-align:center;padding:0 18px 28px}
+@media(max-width:1050px){
+ .workspace{grid-template-columns:235px minmax(0,1fr)}
+ .coverage-strip>div{padding:14px;gap:10px}
+ .trend-boards button{grid-template-columns:1fr 54px 38px;padding:11px 7px}
+ .plot{padding:18px}.coverage-strip{gap:10px}
 }
-.header {
-  background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
-  border-bottom: 1px solid #334155;
-  padding: 20px 32px;
-  text-align: center;
+@media(max-width:850px){
+ .mast{flex-wrap:wrap;gap:0;padding-top:12px}
+ nav{order:3;width:100%;height:45px;gap:22px;font-size:13px}
+ .workspace{display:block}.sectors{display:none}
+ #filters label:has(#trend-sector){display:flex}
+ .coverage-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .container{padding:16px 0}.coverage-strip strong{font-size:24px}
 }
-.header h1 {
-  font-size: 28px;
-  background: linear-gradient(135deg, #f59e0b, #ef4444);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  margin-bottom: 4px;
+@media(max-width:570px){
+ .brand svg{width:30px;height:30px}h1{font-size:17px}.brand,.tools{gap:7px}.tools{font-size:11px}
+ .section-head h2{font-size:19px}.coverage-strip>div{padding:12px 9px;gap:8px;font-size:12px}
+ .coverage-strip svg{width:32px;height:32px;padding:7px;border-radius:9px}
+ .coverage-strip strong{font-size:21px}.coverage-strip small{font-size:14px}
+ .plot,.daily-summary,.top-posts{padding:14px}
+ #periods{width:100%}#periods button{padding:6px 0;flex:1}
+ .trend-controls label{font-size:12px}.trend-controls select{padding:6px;max-width:145px}
+ #filters label:has(#trend-price){margin-left:0}
+ .plot-area{height:245px}
+ .chart-key{gap:8px}
 }
-.header .subtitle {
-  color: #94a3b8;
-  font-size: 14px;
-}
-.container { max-width: 1200px; margin: 0 auto; padding: 24px 16px; }
-
-/* 指数卡片网格 */
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 32px; }
-.card {
-  background: #1e293b;
-  border: 1px solid #334155;
-  border-radius: 12px;
-  padding: 20px;
-  position: relative;
-  overflow: hidden;
-}
-.card::before {
-  content: '';
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  height: 3px;
-}
-.card.nasdaq::before   { background: linear-gradient(90deg, #3b82f6, #06b6d4); }
-.card.gold::before     { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
-.card.cpo::before      { background: linear-gradient(90deg, #8b5cf6, #a78bfa); }
-.card.semiconductor::before { background: linear-gradient(90deg, #10b981, #34d399); }
-
-.card .sector-name { font-size: 13px; color: #94a3b8; margin-bottom: 8px; }
-.card .index-value { font-size: 48px; font-weight: 800; margin-bottom: 4px; }
-.card .index-label { font-size: 14px; color: #64748b; margin-bottom: 12px; }
-.card .signal { font-size: 13px; padding: 4px 10px; border-radius: 6px; display: inline-block; }
-.card .signal.red    { background: rgba(239,68,68,0.15); color: #f87171; }
-.card .signal.orange { background: rgba(251,146,60,0.15); color: #fb923c; }
-.card .signal.yellow { background: rgba(250,204,21,0.15); color: #facc15; }
-.card .signal.green  { background: rgba(34,197,94,0.15); color: #4ade80; }
-.card .signal.blue   { background: rgba(59,130,246,0.15); color: #60a5fa; }
-
-.card .detail-row {
-  display: flex; justify-content: space-between;
-  margin-top: 12px; padding-top: 12px;
-  border-top: 1px solid #334155;
-  font-size: 12px; color: #64748b;
-}
-.card .detail-row span { color: #cbd5e1; }
-
-/* 图表区域 */
-.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(500px, 1fr)); gap: 24px; }
-.chart-box {
-  min-width: 0;
-  background: #1e293b;
-  border: 1px solid #334155;
-  border-radius: 12px;
-  padding: 20px;
-}
-.chart-box h3 { font-size: 16px; margin-bottom: 16px; color: #e2e8f0; }
-.chart-box canvas { max-width: 100%; }
-
-/* Top 小白帖 */
-.top-posts {
-  background: #1e293b;
-  border: 1px solid #334155;
-  border-radius: 12px;
-  padding: 20px;
-  margin-top: 24px;
-}
-.top-posts h3 { font-size: 16px; margin-bottom: 16px; }
-.post-item {
-  padding: 12px;
-  border-bottom: 1px solid #334155;
-  font-size: 13px;
-}
-.post-item:last-child { border-bottom: none; }
-.post-item .post-title { color: #e2e8f0; margin-bottom: 4px; }
-.post-item .post-meta { color: #64748b; font-size: 11px; }
-.post-item .post-reason { color: #94a3b8; font-size: 12px; margin-top: 4px; font-style: italic; }
-.post-source { display: inline-block; margin-top: 8px; color: #60a5fa; font-size: 12px; text-decoration: none; }
-.post-source:hover { text-decoration: underline; }
-.post-badge {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 11px;
-  margin-right: 8px;
-}
-.post-badge.pure   { background: rgba(239,68,68,0.2); color: #fca5a5; }
-.post-badge.semi   { background: rgba(251,146,60,0.2); color: #fdba74; }
-
-/* 图例 */
-.legend { display: flex; gap: 16px; justify-content: center; margin-bottom: 16px; flex-wrap: wrap; }
-.legend-item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #94a3b8; }
-.legend-dot { width: 10px; height: 10px; border-radius: 50%; }
-.legend-dot.nasdaq   { background: #06b6d4; }
-.legend-dot.gold     { background: #fbbf24; }
-.legend-dot.cpo      { background: #a78bfa; }
-.legend-dot.semiconductor { background: #34d399; }
-
-.footer { text-align: center; padding: 32px; color: #475569; font-size: 12px; }
-
-/* 加载状态 */
-.loading { text-align: center; padding: 60px; color: #64748b; }
-
-/* 模拟数据提示 */
-.mock-banner {
-  background: rgba(245, 158, 11, 0.10);
-  border: 1px solid #b45309;
-  color: #fbbf24;
-  border-radius: 8px;
-  padding: 10px 16px;
-  margin-bottom: 20px;
-  font-size: 13px;
-  text-align: center;
-}
-
-/* 今日操作信号 */
-.signals-panel {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 20px;
-}
-.signal-chip {
-  flex: 1 1 280px;
-  background: #1e293b;
-  border: 1px solid #334155;
-  border-left: 4px solid #64748b;
-  border-radius: 8px;
-  padding: 10px 14px;
-  font-size: 12px;
-}
-.signal-chip.danger  { border-left-color: #ef4444; }
-.signal-chip.warning { border-left-color: #f97316; }
-.signal-chip.watch   { border-left-color: #eab308; }
-.signal-chip.normal  { border-left-color: #22c55e; }
-.signal-chip.cold    { border-left-color: #3b82f6; }
-.signal-chip .sc-title { font-weight: 700; margin-bottom: 4px; color: #e2e8f0; }
-.signal-chip .sc-index { color: #94a3b8; font-weight: 400; }
-.signal-chip .sc-extra { color: #64748b; font-size: 11px; margin-top: 2px; }
-
-@media (max-width: 600px) {
-  .charts { grid-template-columns: 1fr; }
-  .card .index-value { font-size: 36px; }
-}
-.daily-summary { background:#172338; border:1px solid #334155; border-radius:12px; padding:20px; margin-bottom:20px; overflow-wrap:anywhere; }
-.daily-summary h2 { font-size:18px; margin:0 0 8px; }
-.daily-summary p, .summary-note { color:#94a3b8; font-size:13px; line-height:1.8; }
-.summary-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:12px; margin-top:14px; }
-.summary-change { border:1px solid #334155; border-radius:8px; padding:14px; min-width:0; }
-.summary-change strong { display:block; font-size:16px; margin-bottom:8px; }
-.summary-change details { margin-top:10px; font-size:13px; line-height:1.8; }
-.summary-change summary { cursor:pointer; color:#93c5fd; }
-.summary-evidence { border-top:1px solid #334155; padding:8px 0; }
-.summary-source { color:#93c5fd; }
-.trend-controls { display:flex; flex-wrap:wrap; gap:12px; margin:16px 0; align-items:end; }
-.trend-controls label { display:flex; flex-direction:column; gap:6px; font-size:13px; color:#cbd5e1; }
-.trend-controls select, .trend-controls input { background:#0f172a; color:#e2e8f0; border:1px solid #475569; border-radius:6px; padding:9px; max-width:100%; min-width:0; }
-.trend-boards { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:8px; }
-.trend-boards button { color:#cbd5e1; background:#0f172a; border:1px solid #334155; border-radius:8px; padding:10px; text-align:left; cursor:pointer; }
-.trend-boards button[aria-pressed="true"] { border-color:#38bdf8; background:#16334c; }
-#charts { grid-template-columns:1fr; margin:16px 0; }
-#trend-detail { margin-top:18px; border-top:1px solid #334155; padding-top:16px; overflow-wrap:anywhere; }
-#trend-detail h3 { margin-bottom:8px; }
-#cards { margin-top:16px; }
+.replay-grid{display:grid;grid-template-columns:minmax(0,1fr) 215px;gap:24px;margin:18px 0 26px}
+.matrix,#compare-lines{overflow-x:auto}
+.matrix table{width:100%;min-width:805px;border-spacing:3px;font-size:12px;white-space:nowrap}
+.matrix th,.matrix td{text-align:center;padding:4px;border-radius:4px}
+.matrix td{background:#f3f5fa;color:#8090ab}
+.matrix tr th:first-child{position:sticky;left:0;background:white;text-align:left;padding-right:9px}
+.rank{padding:14px 16px;background:#f6f8fc;border-radius:12px}
+.rank li{display:flex;justify-content:space-between;padding:5px 0;font-size:13px;border-bottom:1px solid #e5eaf2}
+.rank ol{margin:7px 0}
+#replay button{border:1px solid var(--line);padding:6px 11px;border-radius:8px;background:white;font-size:13px}
+#replay button:disabled:not([aria-pressed=true]){opacity:.5;cursor:default}
+#replay button:hover{border-color:var(--blue)}
+#replay #replay-play,#replay button[aria-pressed=true]{color:white;background:var(--blue)}
+.compare-keys{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}
+#compare-lines svg{width:100%;min-width:670px;max-height:300px}
+#replay .trend-controls{margin:14px 0;gap:7px}
+@media(max-width:1000px){.replay-grid{grid-template-columns:100%}.rank ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:4px 16px}}
+@media(max-width:560px){nav{gap:0;justify-content:space-between;font-size:12px}#replay{padding:12px}#replay .trend-controls select{font-size:12px;padding:6px 3px}}
 </style>
 </head>
 <body>
 
-<div class="header">
-  <h1>👩‍👧 宝妈指数</h1>
-  <div class="subtitle">观察散户讨论特征、方向表达与每日变化</div>
-  <div class="subtitle" id="update-time" style="margin-top:4px"></div>
-</div>
-
-<div class="container">
-  <!-- 模拟数据提示横幅（真实数据攒满后自动隐藏） -->
-  <div class="mock-banner" id="mock-banner" style="display:none"></div>
-  <div id="runtime-status" style="display:none;padding:12px 16px;margin-bottom:16px;border:1px solid #334155;border-radius:8px;color:#93c5fd;font-size:13px;line-height:1.8"></div>
-
-  <section class="daily-summary" id="trend-workspace">
-    <h2>板块趋势</h2>
-    <p>按自然日查看历史快照。观察评分用实线表示样本合格，虚线和菱形表示样本偏旧。无可用数据或采样口径变化时断线。</p>
-    <div class="trend-boards" id="trend-boards"></div>
-    <div class="trend-controls">
+<header class="header"><div class="mast">
+  <div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#3756d4"/><path d="M7 24V13l6 7 5-11 5 11 6-7v11" fill="none" stroke="white" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><h1>宝妈指数</h1></div>
+  <nav><a class="current" href="#trend-workspace">趋势总览</a><a href="#replay">历史回放</a><a href="#quality-overview">数据质量</a><a href="#daily-summary">每日变化</a><a href="#top-posts">典型帖子</a></nav>
+  <div class="tools"><span id="update-time"></span><button type="button" aria-label="重新读取快照" title="重新读取快照" onclick="location.reload()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg></button></div>
+</div></header>
+<main class="container">
+  <details id="diagnostics"><summary>采集状态与来源</summary>
+    <div id="runtime-status"></div><div class="mock-banner" id="mock-banner"></div>
+  </details>
+  <section id="trend-workspace">
+    <div class="section-head"><h2>市场情绪总览</h2></div>
+    <div id="coverage" aria-live="polite"></div>
+    <div class="workspace">
+      <aside class="panel sectors">
+        <div class="sector-head"><h2>板块观察</h2><small>近 14 天 · 评分</small></div>
+        <div class="trend-boards" id="trend-boards"></div>
+        <div class="aside-note">右侧为快照日观察评分。虚线表示样本偏旧，缺少有效更新时留空。</div>
+      </aside>
+      <div class="panel plot">
+        <div class="plot-title"><h2 id="board-name">板块趋势</h2><div id="periods" aria-label="时间范围"></div></div>
+        <div class="trend-controls" id="filters">
       <label>板块<select id="trend-sector"></select></label>
       <label>时间范围<select id="trend-range"><option value="7">近7天</option><option value="30" selected>近30天</option><option value="90">近90天</option><option value="all">全部历史</option><option value="custom">自定义</option></select></label>
       <label>开始日期<input id="trend-start" type="date"></label>
       <label>结束日期<input id="trend-end" type="date"></label>
       <label>观察指标<select id="trend-metric">
         <option value="snapshot">样本观察评分</option>
+        <optgroup label="分时窗评分（独立观察）">
+          <option value="window24">24 小时评分</option><option value="window72">72 小时评分</option>
+          <option value="window168">7 天评分</option>
+        </optgroup>
         <optgroup label="正式指数"><option value="index">综合指数</option><option value="buy">买入表达评分</option><option value="sell">卖出表达评分</option></optgroup>
         <optgroup label="近期样本观察">
           <option value="recentCount">近期有效样本量</option><option value="recentRatio">近期样本占比</option>
@@ -224,12 +189,29 @@ body {
       </select></label>
       <label>价格叠加<input id="trend-price" type="checkbox"></label>
     </div>
+    <div class="chart-key" id="chart-key"><span>样本合格</span><span>样本偏旧</span>缺失或口径变化时断线</div>
     <div class="summary-note" id="trend-summary"></div>
     <div class="charts" id="charts"></div>
-    <div class="trend-controls"><label>查看某一天<input id="trend-day" type="date"></label></div>
+    <div class="trend-controls date-picker"><label>日期详情<input id="trend-day" type="date"></label></div>
     <div id="trend-detail" aria-live="polite">等待历史快照。</div>
+      </div>
+    </div>
   </section>
 
+  <section class="daily-summary" id="replay">
+    <h2>历史回放 · 板块热力图</h2>
+    <p>回放已保存的快照，按记录日期切换。每帧展示截至所选日的 14 个自然日。近期样本量反映采集时的更新数量，不能代表情绪方向。</p>
+    <div class="trend-controls">
+      <select id="replay-metric" aria-label="回放指标">
+        <option value="recentCount">近期有效样本量</option><option value="index">正式综合指数</option>
+        <option value="recentBuy">近期买入表达占比</option><option value="window24">24 小时评分</option>
+        <option value="window72">72 小时评分</option><option value="window168">7 天评分</option>
+      </select>
+      <select id="replay-day" aria-label="回放截止日"></select>
+      <button id="replay-prev">上一期</button><button id="replay-play">播放</button><button id="replay-next">下一期</button>
+    </div>
+    <div id="replay-body"></div>
+  </section>
   <section class="daily-summary" id="quality-overview" aria-live="polite"></section>
   <section class="daily-summary" id="recent-observations" aria-live="polite"></section>
 
@@ -248,10 +230,10 @@ body {
 
   <!-- Top 小白帖 -->
   <div class="top-posts" id="top-posts">
-    <h3>🔥 今日最"小白"的帖子</h3>
+    <h3>今日典型帖子</h3>
     <div class="loading">加载中...</div>
   </div>
-</div>
+</main>
 
 <div class="footer">
   宝妈指数 · 散户情绪观察 — 实际启用来源见采集运行状态<br>
@@ -282,9 +264,9 @@ const SECTOR_COLORS = {
   innovative_drug: '#f472b6',
   nonferrous_metals: '#fb923c',
   new_energy: '#22d3ee',
-  power: '#facc15',
+  power: '#895a06',
   chip: '#818cf8',
-  robot: '#4ade80',
+  robot: '#087659',
   petrochemical: '#e879f9',
   aerospace: '#94a3b8'
 };
@@ -320,7 +302,7 @@ function renderLegend(data) {
   ).join('');
   const realCount = data.real_record_count ?? data.record_count;
   if ((data.record_count || 0) > realCount) {
-    container.innerHTML += '<div class="legend-item" style="color:#fbbf24">┅┅ 虚线 = 模拟历史</div>';
+    container.innerHTML += '<div class="legend-item" style="color:#97560f">┅┅ 虚线 = 模拟历史</div>';
   }
 }
 
@@ -416,7 +398,133 @@ function snapshotExpired(data) {
   return !Number.isFinite(age) || age < 0 || age > 24 * 3600000;
 }
 
+let playback, replayData, replayDates=[], chosen=[];
+const replayDay=document.getElementById('replay-day');
+const replayMetric=document.getElementById('replay-metric');
+const replayBody=document.getElementById('replay-body');
+const playButton=document.getElementById('replay-play');
+function pauseReplay(){
+  clearInterval(playback); playback=null;playButton.textContent='播放';
+}
+function setupReplay(data){
+  pauseReplay();
+  replayData=data;
+  const saved=replayDay.value;
+  replayDates=[...new Set(data.latest ? data.real_dates || [] : [])].filter(d=>TrendModel.validDay(d) && d<=data.latest.date).sort();
+  replayDay.replaceChildren(...replayDates.map(d=>new Option(d,d)));
+  replayDay.value=replayDates.includes(saved)?saved:replayDates.at(-1)||'';
+  const keys=Object.keys(data.sector_history||{});
+  chosen=chosen.filter(k=>keys.includes(k));
+  if(!chosen.length)chosen=keys.slice(0,3);
+  drawReplay();
+}
+function drawReplay(){
+  const day=replayDay.value;
+  const pos=replayDates.indexOf(day);
+  document.getElementById('replay-prev').disabled=pos<1;
+  document.getElementById('replay-next').disabled=pos<0||pos===replayDates.length-1;
+  playButton.disabled=replayDates.length<2;
+  if(!day){replayBody.textContent='暂无已核验的历史快照。';return;}
+  const {dates,rows,ranking,label,unit}=TrendModel.replayFrame(replayData,day,replayMetric.value);
+  const name=k=>escapeHtml(SECTOR_NAMES[k]||k);
+  const peak=Math.max(1,...rows.flatMap(r=>r.values.filter(Number.isFinite)));
+  const deltaUnit=unit==='%'?' 个百分点':unit;
+  const heat=rows.map(({key,values})=>`<tr><th>${name(key)}</th>${values.map((v,i)=>{
+    const hint=name(key)+' · '+dates[i]+' · '+(v===null?'不可用':v+unit);
+    return v===null?`<td title="${hint}">—</td>`:
+      `<td title="${hint}" style="background:hsl(226 70% ${96-54*v/peak}%);color:${v/peak>.57?'white':'#13224a'}">${v}</td>`;
+  }).join('')}</tr>`).join('');
+  const noWindows=replayMetric.value.startsWith('window') && !rows.some(row=>row.values.some(Number.isFinite));
+  const ranked=ranking.map(r=>`<li><span>${name(r.key)}</span><b style="color:${r.delta>0?'#b6433a':r.delta<0?'#087659':'#64748b'}">${r.delta>0?'+':''}${r.delta}${deltaUnit}</b></li>`).join('');
+  replayBody.innerHTML=`<p class="summary-note">${dates[0]} 至 ${day} · ${label}（${unit}） · 颜色越深数值越高，按本图最高值缩放。横线代表缺失或未达门槛。${noWindows?' 当前区间无可用分窗评分，旧汇总快照不能补算。':''}</p>
+    <div class="replay-grid"><div class="matrix"><table aria-label="板块热力图"><thead><tr><th>板块</th>${dates.map(d=>'<th>'+d.slice(5)+'</th>').join('')}</tr></thead><tbody>${heat}</tbody></table></div>
+    <div class="rank"><h3>单日变化排行</h3><p>${dates.at(-2).slice(5)} → ${day.slice(5)} · ${ranking.length}/${rows.length} 可比</p>
+    <ol>${ranked}</ol>${ranking.length?'':'相邻两天无可比数据。'}<p>仅比较连续两天的同口径记录。</p></div></div>
+    <h3>多板块对比</h3><p>选择 1–4 个板块。缺失或口径变化时断线。</p>
+    <div class="compare-keys"></div><div id="compare-lines"></div>`;
+  const keys=replayBody.querySelector('.compare-keys');
+  const colors=['#3657d5','#008679','#c36012','#9546c4'];
+  function plot(){
+    keys.replaceChildren();
+    rows.forEach(({key})=>{
+      const b=document.createElement('button');
+      const idx=chosen.indexOf(key);
+      b.textContent=SECTOR_NAMES[key]||key;
+      b.setAttribute('aria-pressed',String(idx>=0));
+      b.disabled=idx<0?chosen.length>=4:chosen.length===1;
+      if(idx>=0)b.style.background=colors[idx];
+      b.onclick=()=>{chosen=idx>=0?chosen.filter(k=>k!==key):[...chosen,key];plot();};
+      keys.append(b);
+    });
+    const lines=chosen.map(k=>rows.find(r=>r.key===k)).filter(Boolean);
+    const nums=lines.flatMap(r=>r.values.filter(Number.isFinite));
+    const box=document.getElementById('compare-lines');
+    if(!nums.length){box.textContent='所选板块在此区间没有可用记录。';return;}
+    const max=Math.ceil(Math.max(1,...nums)/4)*4;
+    const x=i=>48+i*66, y=v=>209-184*v/max;
+    const grid=Array.from({length:5},(_,i)=>`<path d="M48 ${y(i*max/4)}H906" stroke="#e1e7f1"/><text x="39" y="${y(i*max/4)+5}" text-anchor="end">${i*max/4}</text>`).join('');
+    const axis=dates.map((d,i)=>`<text x="${x(i)}" y="235" text-anchor="middle">${d.slice(5)}</text>`).join('');
+    const series=lines.map(({key,values,join},j)=>values.map((v,i)=>v===null?'':
+      (join[i]?`<path d="M${x(i-1)} ${y(values[i-1])}L${x(i)} ${y(v)}" stroke="${colors[j]}" stroke-width="2.5"/>`:'')+
+      `<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="${colors[j]}"><title>${name(key)} · ${dates[i]} · ${v}${unit}</title></circle>`).join('')).join('');
+    box.innerHTML=`<svg role="img" aria-label="${label}对比" viewBox="0 0 944 248" fill="#617490">${grid}${axis}${series}</svg>`;
+  }
+  plot();
+  const matrix=replayBody.querySelector('.matrix');
+  matrix.scrollLeft=matrix.scrollWidth;
+}
+function moveReplay(step){
+  replayDay.selectedIndex=Math.max(0,Math.min(replayDates.length-1,replayDay.selectedIndex+step));
+  drawReplay();
+  if(replayDay.selectedIndex===replayDates.length-1)pauseReplay();
+}
+replayDay.onchange=replayMetric.onchange=()=>{pauseReplay();drawReplay();};
+document.getElementById('replay-prev').onclick=()=>{pauseReplay();moveReplay(-1);};
+document.getElementById('replay-next').onclick=()=>{pauseReplay();moveReplay(1);};
+playButton.onclick=()=>{
+  if(playback){pauseReplay();return;}
+  if(replayDay.selectedIndex===replayDates.length-1){replayDay.selectedIndex=0;drawReplay();}
+  playButton.textContent='暂停';
+  playback=setInterval(()=>moveReplay(1),1300);
+};
+
+function renderCoverage(data) {
+  const panel = document.getElementById('coverage');
+  panel.replaceChildren();
+  const sectors = Object.entries(data.latest?.sectors || {});
+  if (!sectors.length) return;
+  const missing = [], failed = [], zero = [];
+  let qualified = 0;
+  for (const [key, sector] of sectors) {
+    const name = SECTOR_NAMES[key] || key;
+    const q = sector.quality || {};
+    if (q.status === 'ok' && Number.isFinite(sector.index)) qualified++;
+    if (q.status === 'collection_failed') failed.push(name);
+    else if (q.valid_fresh_count === 0) zero.push(name);
+    if (!data.price_history?.[key]?.some(p=>Number.isFinite(p.price) &&
+        (!p.etf || p.etf === data.instruments?.[key]?.etf))) missing.push(name);
+  }
+  const total = sectors.length;
+  const metrics = [['正式指数可用',snapshotExpired(data) ? '已过期' : qualified+'/'+total,qualified<total],
+    ['历史价格有记录',(total-missing.length)+'/'+total,missing.length],
+    ['24 小时无有效更新',zero.length,zero.length],['采集失败',failed.length,failed.length]];
+  const icons = [
+    ['#3756d4','#edf1ff','M3 12h5l3-8 4 16 3-8h3'],
+    ['#008678','#e1f7f2','M5 20V10m7 10V4m7 16v-7'],
+    ['#b2680b','#fff2dc','M12 7v5l3 2m6-2a9 9 0 1 1-18 0 9 9 0 1 1 18 0'],
+    ['#7251c4','#f1edff','M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM9 12l2 2 4-5']
+  ];
+  panel.innerHTML = '<div class="coverage-strip">'+metrics.map(([label,value,warn],i)=>
+    `<div class="${warn?'attention':''}"><svg style="background:${icons[i][1]}" viewBox="0 0 24 24" stroke="${icons[i][0]}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="${icons[i][2]}"/></svg><div>${label}<strong>${String(value).replace('/','<small>/')}${String(value).includes('/')?'</small>':''}</strong></div></div>`).join('')+'</div>';
+  const notes = [snapshotExpired(data) && '快照已过期，暂停当前判断', missing.length && '缺少历史价格 · '+missing.join('、'),
+    zero.length && '无有效更新 · '+zero.join('、'), failed.length && '采集失败 · '+failed.join('、')];
+  const note = document.createElement('p');
+  note.textContent = notes.filter(Boolean).join('　');
+  if(note.textContent) panel.append(note);
+}
+
 function renderQualityOverview(data) {
+  renderCoverage(data);
   const panel = document.getElementById('quality-overview');
   panel.innerHTML = '<h2>采集与样本质量</h2>';
   if (!data.latest) { panel.innerHTML += '<p>等待首份已核验采集快照。</p>'; return; }
@@ -511,27 +619,27 @@ function renderCards(data) {
     const sig = signalsMap[key] || {};
     const instrument = sector.instrument || {};
     const current = (data.instruments || {})[key] || {};
-    const instrumentHtml = `<div style="font-size:12px;line-height:1.6;color:#94a3b8;overflow-wrap:anywhere">
+    const instrumentHtml = `<div style="font-size:12px;line-height:1.6;color:#5d6d85;overflow-wrap:anywhere">
       最近采集标的：${escapeHtml(instrument.fund_name || instrument.etf || '标的映射待核验')}<br>
       当前映射：${escapeHtml(current.fund_name || current.etf || '未提供')} ${escapeHtml(current.etf || '')}<br>
       ${escapeHtml(current.coverage_note || '')}
-      ${sector.mapping_warning ? `<br><span style="color:#fbbf24">${escapeHtml(sector.mapping_warning)}</span>` : ''}
+      ${sector.mapping_warning ? `<br><span style="color:#97560f">${escapeHtml(sector.mapping_warning)}</span>` : ''}
       ${current.source_url && /^https:\/\//.test(current.source_url) ? `<br><a href="${escapeHtml(current.source_url)}" target="_blank" rel="noopener noreferrer">官方标的资料</a>` : ''}
     </div>`;
     const deltaHtml = sig.delta != null
-      ? `<div class="index-label" style="color:${sig.delta >= 0 ? '#f87171' : '#4ade80'}">较 ${escapeHtml(sig.comparison_date)} ${sig.delta >= 0 ? '+' : ''}${sig.delta.toFixed(1)}</div>`
+      ? `<div class="index-label" style="color:${sig.delta >= 0 ? '#b43345' : '#087659'}">较 ${escapeHtml(sig.comparison_date)} ${sig.delta >= 0 ? '+' : ''}${sig.delta.toFixed(1)}</div>`
       : '<div class="index-label">宝妈指数</div>';
     return `
       <div class="card">
         <div style="position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,${color},${color}88);"></div>
-        <div class="sector-name">${sector.index == null ? "⚪" : getEmoji(sector.index)} ${SECTOR_NAMES[key]}</div>
+        <div class="sector-name">${SECTOR_NAMES[key]}</div>
         <div class="index-value">${sector.index ?? "—"}</div>
         ${deltaHtml}
         ${instrumentHtml}
         <div class="signal ${cls}">${escapeHtml(sector.index == null && sector.quality?.status !== 'ok'
           ? TrendModel.qualityExplanation(sector,data.latest.provenance?.sources?.guba?.sectors?.[key])
           : sector.interpretation)}</div>
-        <div style="font-size:12px;line-height:1.8;color:#94a3b8;margin-top:10px">
+        <div style="font-size:12px;line-height:1.8;color:#5d6d85;margin-top:10px">
           样本 ${sector.quality?.sample_count ?? 0} · 有效 ${sector.quality?.valid_count ?? 0}<br>
           有效帖 24h 内更新 ${sector.quality?.valid_fresh_count ?? sector.quality?.fresh_count ?? 0} · 时间未知 ${sector.quality?.valid_unknown_time_count ?? sector.quality?.unknown_time_count ?? 0}<br>
           首次采集 ${sector.quality?.newly_seen_count ?? 0} · 已见 ${sector.quality?.previously_seen_count ?? 0}<br>
@@ -541,19 +649,19 @@ function renderCards(data) {
         <!-- 买入/卖出子指数 -->
         <div style="margin-top:14px; display:flex; gap:8px;">
           <div style="flex:1; background:rgba(34,197,94,0.08); border-radius:8px; padding:8px; text-align:center;">
-            <div style="font-size:20px; font-weight:700; color:#4ade80;">${sector.index == null ? "—" : (d.mom_buy_index ?? 0)}</div>
-            <div style="font-size:10px; color:#64748b;">🟢 买入表达评分</div>
+            <div style="font-size:20px; font-weight:700; color:#087659;">${sector.index == null ? "—" : (d.mom_buy_index ?? 0)}</div>
+            <div style="font-size:10px; color:#64748b;">买入表达评分</div>
           </div>
           <div style="flex:1; background:rgba(239,68,68,0.08); border-radius:8px; padding:8px; text-align:center;">
-            <div style="font-size:20px; font-weight:700; color:#f87171;">${sector.index == null ? "—" : (d.mom_sell_index ?? 0)}</div>
-            <div style="font-size:10px; color:#64748b;">🔴 卖出表达评分</div>
+            <div style="font-size:20px; font-weight:700; color:#b43345;">${sector.index == null ? "—" : (d.mom_sell_index ?? 0)}</div>
+            <div style="font-size:10px; color:#64748b;">卖出表达评分</div>
           </div>
         </div>
         <!-- 买卖比进度条 -->
         <div style="margin-top:8px; display:flex; align-items:center; gap:6px; font-size:10px; color:#64748b;">
           <span>卖出表达 ${d.sell_count||0}</span>
-          <div style="flex:1; height:5px; background:#2d1f1f; border-radius:3px; overflow:hidden; display:flex;">
-            <div style="width:${(d.buy_count||0)/(Math.max(d.buy_count||0, d.sell_count||0, 1))*100}%; height:100%; background:linear-gradient(90deg,#22c55e,#4ade80);"></div>
+          <div style="flex:1; height:5px; background:#e89e9e; border-radius:3px; overflow:hidden; display:flex;">
+            <div style="width:${(d.buy_count||0)/(Math.max(d.buy_count||0, d.sell_count||0, 1))*100}%; height:100%; background:linear-gradient(90deg,#22c55e,#087659);"></div>
           </div>
           <span>买入表达 ${d.buy_count||0}</span>
         </div>
@@ -561,7 +669,7 @@ function renderCards(data) {
           <span>小白帖</span><span>${d.newbie_posts || 0}/${d.valid_posts || d.total_posts || 0} (${d.newbie_ratio || 0}%)</span>
         </div>
         <div class="detail-row">
-          <span>表达方向</span><span style="color:${(d.buy_sell_ratio||0)>1.5?'#f87171':(d.buy_sell_ratio||0)>0.8?'#facc15':'#4ade80'}">${sector.index == null || !(d.buy_count || d.sell_count) ? "— 方向未确认" : `买 ${d.buy_count || 0} / 卖 ${d.sell_count || 0}`}</span>
+          <span>表达方向</span><span style="color:${(d.buy_sell_ratio||0)>1.5?'#b43345':(d.buy_sell_ratio||0)>0.8?'#895a06':'#087659'}">${sector.index == null || !(d.buy_count || d.sell_count) ? "— 方向未确认" : `买 ${d.buy_count || 0} / 卖 ${d.sell_count || 0}`}</span>
         </div>
       </div>
     `;
@@ -578,7 +686,7 @@ function renderSignals(data) {
   panel.innerHTML = list.map(s => `
     <div class="signal-chip ${s.level}">
       <div class="sc-title">${escapeHtml(s.name)} <span class="sc-index">${s.index ?? "—"}</span>
-        ${s.delta != null ? `<span style="color:${s.delta >= 0 ? '#f87171' : '#4ade80'}">${s.delta >= 0 ? '▲' : '▼'} ${Math.abs(s.delta)}</span>` : ''}
+        ${s.delta != null ? `<span style="color:${s.delta >= 0 ? '#b43345' : '#087659'}">${s.delta >= 0 ? '▲' : '▼'} ${Math.abs(s.delta)}</span>` : ''}
       </div>
       <div>${escapeHtml(s.index == null && data.latest?.sectors?.[s.sector]?.quality?.status !== 'ok' && data.latest?.sectors?.[s.sector]
         ? TrendModel.qualityExplanation(data.latest.sectors[s.sector],data.latest.provenance?.sources?.guba?.sectors?.[s.sector])
@@ -596,6 +704,62 @@ function trendOptions() {
     start:document.getElementById('trend-start').value,end:document.getElementById('trend-end').value,
     metric:document.getElementById('trend-metric').value};
 }
+const rangeSelect = document.getElementById('trend-range');
+const periodButtons = Array.from(rangeSelect.options,option=>{
+  const button = document.createElement('button');
+  button.type='button';button.textContent=option.text;button.value=option.value;
+  button.onclick=()=>{rangeSelect.value=button.value;rangeSelect.dispatchEvent(new Event('change'));};
+  return button;
+});
+document.getElementById('periods').append(...periodButtons);
+const header=document.querySelector('.header');
+function measureHeader(){
+  document.documentElement.style.setProperty('--header-height',header.offsetHeight+'px');
+}
+measureHeader();
+new ResizeObserver(measureHeader).observe(header);
+const links=document.querySelectorAll('nav a');
+let initialSection=location.hash;
+function markSection(){
+  links.forEach(link=>link.classList.toggle('current',link.hash===(location.hash||'#trend-workspace')));
+}
+window.addEventListener('hashchange',markSection);
+markSection();
+
+function boardPreview(button,data,key) {
+  const name=document.createElement('span');
+  name.textContent=SECTOR_NAMES[key] || key;
+  const score=document.createElement('b');
+  const history = data.sector_history[key];
+  const last = data.latest?.date;
+  const days = new Map(history.map(p=>[p.date,p]));
+  const latest = days.get(last);
+  const value = TrendModel.valueFor(latest,'snapshot');
+  score.textContent=value == null ? '—' : value.toFixed(1);
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 76 26');svg.setAttribute('aria-hidden','true');
+  if(last && Number.isFinite(Date.parse(last))){
+    const points=Array.from({length:14},(_,i)=>days.get(new Date(Date.parse(last)-(13-i)*86400000).toISOString().slice(0,10)));
+    const values=points.map(p=>TrendModel.valueFor(p,'snapshot'));
+    const valid=values.filter(v=>v!=null);
+    const low=Math.min(...valid), span=Math.max(4,Math.max(...valid)-low);
+    const y=i=>22-18*(values[i]-low)/span;
+    const x=i=>2+i*5.5;
+    const ink=button.getAttribute('aria-pressed')==='true'?'#3756d4':'#788bb6';
+    svg.innerHTML=values.map((v,i)=>{
+      if(v==null)return '';
+      const dot=`<circle cx="${x(i)}" cy="${y(i)}" r="1.1" fill="${ink}"/>`;
+      if(!i||values[i-1]==null||!points[i].definition_id||points[i].definition_id!==points[i-1].definition_id)return dot;
+      const stale=[points[i],points[i-1]].some(p=>p.quality.status==='stale');
+      return dot+`<path d="M${x(i-1)} ${y(i-1)}L${x(i)} ${y(i)}" stroke="${ink}" stroke-width="1.5" stroke-dasharray="${stale?'3 2':'none'}"/>`;
+    }).join('');
+  }
+  const quality=latest?.quality?.status;
+  const hint=value==null?'暂无观察评分':quality==='stale'?'样本偏旧，仅供观察':'样本合格';
+  button.title=hint;
+  button.setAttribute('aria-label',name.textContent+' '+score.textContent+' '+hint);
+  button.append(name,svg,score);
+}
 function setupTrendControls(data) {
   trendData = data;
   const selector = document.getElementById('trend-sector');
@@ -606,7 +770,7 @@ function setupTrendControls(data) {
   document.getElementById('trend-boards').replaceChildren(...keys.map(key=>{
     const button=document.createElement('button');
     button.type='button';button.setAttribute('aria-pressed',String(key===selector.value));
-    button.textContent=SECTOR_NAMES[key] || key;
+    boardPreview(button,data,key);
     button.onclick=()=>{selector.value=key;renderCharts(trendData);};return button;
   }));
   for (const id of ['trend-start','trend-end','trend-day']) document.getElementById(id).max=TrendModel.todayShanghai();
@@ -623,6 +787,22 @@ function renderTrendDetail(day) {
   panel.innerHTML+=`<p>历史快照 · 综合指数 ${escapeHtml(TrendModel.valueFor(point,'index') ?? '—')} · 买入表达 ${escapeHtml(TrendModel.valueFor(point,'buy') ?? '—')} · 卖出表达 ${escapeHtml(TrendModel.valueFor(point,'sell') ?? '—')}</p>
     <p>有效样本 ${escapeHtml(quality.valid_count ?? '未记录')} · 近期有效 ${escapeHtml(quality.valid_fresh_count ?? '未记录')}。 ${escapeHtml(TrendModel.qualityExplanation(point,source))}</p>
     <p>采集完成：${escapeHtml(point.observed_at || '未记录')}；标的 ${escapeHtml(point.instrument?.etf || '未记录')}；口径 ${escapeHtml(point.definition_id?.slice(0,12) || '未记录')}。</p>`;
+  const prices = trendData.price_history?.[sector] || [];
+  const market = trendData.market_status?.sectors?.[sector];
+  const marketNote = prices.length ? '历史价格最近日期 '+prices.at(-1).date :
+    '缺少历史价格 · '+({invalid:'校验失败',empty:'没有已完成日线',missing:'缺少标的记录'}[market?.status] || '旧快照未记录原因');
+  const origin = market?.source==='eastmoney_fqt1' ? ' · 东方财富前复权，末日收盘价经腾讯核对，仅供展示' : '';
+  panel.innerHTML += '<p>'+escapeHtml(marketNote+origin)+'</p>';
+  if (point.window_scores && Object.keys(point.window_scores).length) {
+    const labels = [24,72,168].map(h=>{
+      const node = point.window_scores[h];
+      const value = TrendModel.valueFor(point,'window'+h);
+      const reason = !node ? '未记录' : node.status === 'source_unavailable' ? '来源不完整' :
+        node.count < 30 ? '样本不足' : '未通过校验';
+      return (h === 168 ? '7 天' : h+' 小时')+' · '+(value === null ? reason : value+' 分')+'（'+(node?.count ?? '—')+' 条）';
+    });
+    panel.innerHTML += '<p>'+escapeHtml(labels.join('　'))+'</p>';
+  }
   const snapshot = TrendModel.valueFor(point,'snapshot');
   if (quality.status === 'stale' && snapshot !== null) {
     panel.innerHTML += `<p>样本观察评分 ${snapshot} 分（样本偏旧，仅供趋势观察）。</p>`;
@@ -650,6 +830,13 @@ function renderCharts(data) {
   chartsContainer.innerHTML = '';
   setupTrendControls(data);
   const options=trendOptions();
+  periodButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.value===options.range)));
+  const title=document.getElementById('board-name');
+  title.textContent=SECTOR_NAMES[options.sector] || '板块趋势';
+  const etf=document.createElement('small');
+  const code=data.instruments?.[options.sector]?.etf;
+  if(code){etf.textContent='ETF '+code;title.append(etf);}
+  document.getElementById('chart-key').style.display=options.metric==='snapshot'?'flex':'none';
   trendView=TrendModel.buildTrend(data,options);
   const summary=document.getElementById('trend-summary');
   const dayPicker=document.getElementById('trend-day');
@@ -665,6 +852,11 @@ function renderCharts(data) {
     (comparison ? `同口径连续记录 ${comparison.from} → ${comparison.to}：${comparison.delta>0?'+':''}${comparison.delta} ${trendView.unit==='%'?'个百分点':trendView.unit}。`
       : trendView.staleCount ? '偏旧样本仅供观察，暂不计算区间变化。' : '缺少连续同口径记录，暂不计算区间变化。')+
     (trendView.validCount===1 ? '仅一个有效数据点，尚不能形成趋势。' : '');
+  if (trendView.hours) {
+    summary.textContent += ' 按每次采集到的帖子更新时间分窗去重，至少 30 条才评分。';
+    if (!trendView.points.some(p=>p.window_scores?.[trendView.hours]))
+      summary.textContent += ' 旧快照未记录分窗评分，无法从汇总数据补算。';
+  }
   if (trendView.recent) summary.textContent += ' 近期曲线使用各日采集快照的时间窗口。方向分布仅展示达到近期观察门槛的日期。';
   if (document.getElementById('trend-price').checked && !trendView.prices.some(value=>value!==null)) summary.textContent+=' 所选区间没有可叠加的同标的核验行情。';
   const recorded=trendView.points.filter(point=>!point.missing);
@@ -686,12 +878,13 @@ function renderCharts(data) {
     
     const box = document.createElement('div');
     box.className = 'chart-box';
-    box.innerHTML = `<h3>${escapeHtml(SECTOR_NAMES[sector] || sector)} — ${escapeHtml(trendView.label)}</h3><canvas id="chart-${sector}"></canvas>`;
+    box.innerHTML = `<div class="plot-area"><canvas id="chart-${sector}"></canvas></div>`;
     chartsContainer.appendChild(box);
     
     const canvas = box.querySelector('canvas');
     const ctx = canvas.getContext('2d');
-    const color = SECTOR_COLORS[sector] || '#94a3b8';
+    const color = '#3756d4';
+
     
     // 价格数据按日期对齐
     const pArr = document.getElementById('trend-price').checked ? trendView.dates.map((date,i)=>({date,price:trendView.prices[i]})) : [];
@@ -716,7 +909,8 @@ function renderCharts(data) {
           label: trendView.label,
           data: emotionVals,
           borderColor: color,
-          backgroundColor: color + '20',
+          backgroundColor: color,
+          pointBackgroundColor: color,
           borderWidth: 2,
           fill: false,
           tension: 0,
@@ -750,10 +944,10 @@ function renderCharts(data) {
         animation: false,
         onClick: (_event,elements)=>{if(elements.length){dayPicker.value=dates[elements[0].index];renderTrendDetail(dayPicker.value);}},
         responsive: true,
-        maintainAspectRatio: true,
+        maintainAspectRatio: false,
         interaction: { mode: 'index', intersect: false },
         plugins: {
-          legend: { display: true, labels:{color:'#cbd5e1'} },
+          legend: { display: hasPrice, labels:{color:'#485978',usePointStyle:true,boxHeight:7,padding:14} },
           tooltip: {
             backgroundColor: '#1e293b',
             titleColor: '#e2e8f0',
@@ -774,7 +968,7 @@ function renderCharts(data) {
         scales: {
           y: {
             min: 0, max: trendView.unit === '%' ? 100 : trendView.scoreAxisMax, position: 'left',
-            grid: { color: '#33415533' },
+            grid: { color: '#e9edf5' },
             ticks: { color: '#64748b' },
             title: { display: true, text: trendView.label, color: '#64748b' },
           },
@@ -787,8 +981,8 @@ function renderCharts(data) {
             }
           } : {}),
           x: {
-            grid: { color: '#33415533' },
-            ticks: { color: '#64748b', maxTicksLimit: 10 },
+            grid: { color: '#e9edf5' },
+            ticks: { color: '#64748b', maxRotation:0, maxTicksLimit:innerWidth<570?4:8,callback:function(v){return this.getLabelForValue(v).slice(5)} },
           }
         },
         // 危险区间背景
@@ -798,12 +992,13 @@ function renderCharts(data) {
   });
   if (trendView.samples.some(value=>value!==null)) {
     const box=document.createElement('div');box.className='chart-box';
-    box.innerHTML='<h3>有效样本量 · 采集失败和缺采集日见日期详情</h3><canvas id="trend-samples"></canvas>';
+    box.classList.add('samples');
+    box.innerHTML='<h3>有效样本量 · 条</h3><div class="plot-area"><canvas id="trend-samples"></canvas></div>';
     chartsContainer.appendChild(box);
     activeCharts.push(new Chart(box.querySelector('canvas').getContext('2d'),{type:'bar',data:{labels:trendView.dates,
-      datasets:[{label:'有效样本数',data:trendView.samples,backgroundColor:'#38bdf8'}]},options:{responsive:true,animation:false,
+      datasets:[{label:'有效样本数',data:trendView.samples,backgroundColor:'#839df0',borderRadius:4,maxBarThickness:32}]},options:{responsive:true,maintainAspectRatio:false,animation:false,
       onClick:(_event,elements)=>{if(elements.length){dayPicker.value=trendView.dates[elements[0].index];renderTrendDetail(dayPicker.value);}},
-      scales:{y:{beginAtZero:true},x:{ticks:{maxTicksLimit:10}}},plugins:{legend:{display:false}}}}));
+      scales:{y:{beginAtZero:true,grid:{color:'#edf1f7'},ticks:{maxTicksLimit:4}},x:{grid:{display:false},ticks:{maxTicksLimit:innerWidth<570?4:8,maxRotation:0,callback:function(v){return this.getLabelForValue(v).slice(5)}}}},plugins:{legend:{display:false}}}}));
   }
 }
 
@@ -877,6 +1072,8 @@ function renderRuntimeStatus(state) {
   const result = state.result || {};
   panel.style.display = 'block';
   panel.textContent = `NAS 自动采集：每天 ${state.collection_time}（上海时间）；${names[state.status] || '等待采集'}。` +
+    (result.retained_snapshot ? ' 本次未替换当天较优快照。' : '') +
+    (result.identity_challenge ? ' 来源要求身份核验，本轮暂停重试。' : '') +
     (state.next_run_at ? ` 下次运行：${state.next_run_at}。` : '') +
     (state.last_finished_at ? ` 上次结束：${state.last_finished_at}。` : '') +
     (result.total_sectors != null ? ` 上次有效板块 ${result.valid_sectors ?? 0}/${result.total_sectors}。` : '');
@@ -905,15 +1102,22 @@ function loadData() {
       renderDailySummary(data);
       renderQualityOverview(data);
       renderRecentObservations(data);
+      setupReplay(data);
       if (typeof Chart !== 'undefined') renderCharts(data);
       else document.getElementById('charts').textContent = '图表组件加载失败，指数和质量信息仍可查看。';
       renderTopPosts(data);
+      if(initialSection && initialSection===location.hash && Array.from(links).some(a=>a.hash===initialSection)){
+        document.getElementById(initialSection.slice(1))?.scrollIntoView();
+      }
+      initialSection='';
     })
     .catch(err => {
-      trendData=null;trendView=null;
+      trendData=null;trendView=null;setupReplay({});
+      document.getElementById('diagnostics').open=true;
+      document.getElementById('board-name').textContent='板块趋势';
       activeCharts.forEach(chart => chart.destroy());
       activeCharts = [];
-      ['legend', 'signals-panel', 'charts', 'top-posts', 'daily-summary', 'quality-overview', 'recent-observations','trend-boards','trend-summary','trend-detail'].forEach(id => {
+      ['coverage', 'legend', 'signals-panel', 'charts', 'top-posts', 'daily-summary', 'quality-overview', 'recent-observations','trend-boards','trend-summary','trend-detail'].forEach(id => {
         document.getElementById(id).replaceChildren();
       });
       const banner = document.getElementById('mock-banner');

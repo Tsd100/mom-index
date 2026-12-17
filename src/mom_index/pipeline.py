@@ -21,7 +21,8 @@ from mom_index.analyzer.index_calculator import (
 )
 from mom_index.collectors.price_collector import fetch_all_prices
 from mom_index.storage import save_posts, count_posts, seen_post_ids
-from mom_index.sample_insights import recent_observation
+from mom_index.sample_insights import recent_observation, window_scores
+from mom_index.file_io import atomic_json
 
 DATA_DIR = os.environ.get("MOM_INDEX_DATA_DIR",
     os.path.join(os.path.dirname(os.path.dirname(__file__)), "data"))
@@ -93,6 +94,7 @@ def run_pipeline(publish=True):
         qualities[sector] = quality
         sector_definition_id = digest([definition['id'], sorted({p.get('platform', 'unknown') for p in all_posts[sector]})])
         value.update(quality=quality, definition_id=sector_definition_id)
+        value['window_scores'] = window_scores(all_posts[sector], results, quality, assessed_at)
         value['recent_observation'] = recent_observation(all_posts[sector], results, quality, assessed_at)
         if quality['status'] != 'ok':
             value['index'] = None
@@ -105,17 +107,21 @@ def run_pipeline(publish=True):
                   'mock_excluded': True, 'definition': definition, 'sources': reports,
                   'sampling_window': {'kind': 'board_snapshot', 'fresh_hours': 24},
                   'price_status': {key: 'available' if key in prices else 'missing' for key in SECTORS}}
+    root = Path(DATA_DIR)
+    atomic_json(root / 'runs' / f'{run_id}.json', {
+        'provenance':provenance, 'quality':qualities, 'sectors':indices, 'prices':prices,
+        'analysis':{key:[asdict(r) for r in rows] for key,rows in analysis_results.items()}})
     add_record(indices, analysis_results, prices, provenance=provenance)
     dashboard = get_dashboard_data()
+    selected = dashboard['latest']['provenance']['run_id']
+    dashboard['last_attempt'] = {
+        'run_id':run_id, 'selected_run_id':selected,
+        'quality':{key:q['status'] for key,q in qualities.items()},
+        'selection':'qualified_then_complete_then_latest',
+        'identity_challenge':any(q.get('collection_error_type') == 'IdentityChallengeError'
+                                 for q in qualities.values())}
     dashboard['signals'] = generate_signals(dashboard)
-    root = Path(DATA_DIR)
-    root.mkdir(parents=True, exist_ok=True)
-    (root / 'runs').mkdir(exist_ok=True)
-    (root / 'runs' / f'{run_id}.json').write_text(
-        json.dumps({'provenance': provenance, 'quality': qualities, 'sectors': indices,
-                    'analysis': {key: [asdict(r) for r in rows]
-                                 for key, rows in analysis_results.items()}}, ensure_ascii=False, indent=2), encoding='utf-8')
-    (root / 'dashboard_data.json').write_text(json.dumps(dashboard, ensure_ascii=False, indent=2), encoding='utf-8')
+    atomic_json(root / 'dashboard_data.json', dashboard)
     if publish:
         publish_dashboard(dashboard)
     print(f"生产运行 {run_id} 完成；{dashboard['record_count']} 条已核验历史；未核验旧记录 {dashboard['excluded_records']['unverified']} 条")

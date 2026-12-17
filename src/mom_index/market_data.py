@@ -1,7 +1,9 @@
 """保存带标的与复权信息的完整日线；不把情绪快照间隔当作交易日。"""
 import argparse
+from datetime import timedelta
 import json
 import math
+import time
 from pathlib import Path
 import requests
 
@@ -62,17 +64,28 @@ def fetch_market(root=DEFAULT_ROOT, days=180):
                'instruments': {}, 'failures': {}}
     for code in sorted(codes):
         try:
-            rows = fetch_daily(code, days)
+            try:
+                rows = fetch_daily(code, days)
+            except requests.Timeout:
+                time.sleep(2)
+                rows = fetch_daily(code, days)
             if not rows:
                 raise ValueError('无已完成日线')
             dataset['instruments'][code] = {'rows': rows, 'rows_hash': digest(rows)}
             print(f'{code}: {len(rows)} 个已完成交易日 {rows[0]["date"]} ~ {rows[-1]["date"]}')
-        except (requests.RequestException, ValueError, KeyError, TypeError) as error:
+        except (requests.RequestException, ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
             dataset['failures'][code] = {'type': type(error).__name__,
                                          'reason': str(error) if isinstance(error, ValueError) else '请求或响应结构异常'}
             print(f'{code}: 获取失败 {type(error).__name__}')
     if '510300' not in dataset['instruments']:
         raise RuntimeError('基准行情不可用，未覆盖现有数据集')
+    # 单独存放展示补充行情，研究模块只消费 instruments。
+    dataset['display_prices'] = {}
+    for code in sorted({cfg['etf'] for cfg in SECTORS.values()} & dataset['failures'].keys()):
+        try:
+            dataset['display_prices'][code] = fetch_display_daily(code, days)
+        except (requests.RequestException, ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
+            dataset['failures'][code]['display_error'] = type(error).__name__
     root.mkdir(parents=True, exist_ok=True)
     snapshots = root / 'market_snapshots'
     snapshots.mkdir(exist_ok=True)
@@ -80,6 +93,64 @@ def fetch_market(root=DEFAULT_ROOT, days=180):
     atomic_json(snapshots / (dataset['dataset_id'] + '.json'), dataset)
     atomic_json(root / 'market_history.json', dataset)
     return dataset
+
+
+def fetch_display_daily(code, days=180, now=None):
+    """独立前复权展示序列。按代码核对腾讯最新报价，不混接普通日线。"""
+    now = now or now_local()
+    if not (len(code) == 6 and code.isdigit() and code[0] in '156'):
+        raise ValueError('无效 ETF 代码')
+    market = int(code.startswith(('5', '6')))
+    symbol = ('sh' if market else 'sz') + code
+    tx = requests.get('https://web.ifzq.gtimg.cn/appstock/app/fqkline/get',
+                      params={'param':f'{symbol},day,,,10,qfq'}, timeout=12)
+    tx.raise_for_status()
+    ref = tx.json()['data'][symbol]
+    prices = ref.get('qfqday') or ref['day']
+    reference = completed_rows([dict(date=r[0], open=float(r[1]), close=float(r[2]))
+                                for r in prices], now)
+    response = requests.get('https://push2his.eastmoney.com/api/qt/stock/kline/get',
+        params={'secid':f'{market}.{code}', 'fields1':'f1,f2,f3,f4,f5,f6',
+                'fields2':'f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61',
+                'klt':'101','fqt':'1','beg':(now-timedelta(days=days*2)).strftime('%Y%m%d'),
+                'end':now.strftime('%Y%m%d')}, timeout=15)
+    response.raise_for_status()
+    node = response.json()['data']
+    if node['code'] != code or int(node['market']) != market:
+        raise ValueError('备用行情标的或市场不符')
+    parsed = [line.split(',') for line in node['klines']]
+    rows = completed_rows([dict(date=r[0],open=float(r[1]),close=float(r[2])) for r in parsed], now)[-days:]
+    if (not rows or not reference or rows[-1]['date'] != reference[-1]['date']
+            or abs(rows[-1]['close']-reference[-1]['close']) > 0.00501):
+        raise ValueError('备用行情与腾讯最新交易日或收盘价不符')
+    return {'source':'eastmoney_fqt1','etf':code,'adjustment':'qfq','rows':rows,
+            'rows_hash':digest(rows),'checked_close':reference[-1]['close']}
+
+
+def add_display_prices(view, supplements, now):
+    """只补整段缺失的展示行情，研究数据和正式评分均不变。"""
+    status = view['market_status']
+    coverage = status.setdefault('sectors', {})
+    dates = set(view.get('price_real_dates', []))
+    for key, cfg in view['instruments'].items():
+        code = cfg['etf']
+        prices = view['price_history'].setdefault(key, [])
+        if prices or code not in supplements:
+            continue
+        node = supplements[code]
+        if (node.get('source') != 'eastmoney_fqt1' or node.get('adjustment') != 'qfq'
+                or node.get('etf') != code or node.get('rows_hash') != digest(node.get('rows'))):
+            raise ValueError('展示行情校验失败')
+        rows = completed_rows(node['rows'], now)
+        if not rows:
+            continue
+        prices.extend(dict(date=r['date'],price=r['close'],etf=code) for r in rows)
+        dates.update(r['date'] for r in rows)
+        coverage[key] = dict(status='ok',source=node['source'],count=len(rows),
+                             latest=rows[-1]['date'],rows_hash=node['rows_hash'])
+    view['price_real_dates'] = sorted(dates)
+    count = sum(bool(view['price_history'][k]) for k in view['instruments'])
+    status['status'] = 'ok' if count == len(view['instruments']) else 'partial' if count else 'unavailable'
 
 
 if __name__ == '__main__':

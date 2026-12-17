@@ -2,6 +2,9 @@
 (function(root) {
   const dayMs = 86400000;
   const metrics = {
+    window24:{label:'24 小时评分',unit:'分',hours:24},
+    window72:{label:'72 小时评分',unit:'分',hours:72},
+    window168:{label:'7 天评分',unit:'分',hours:168},
     snapshot:{label:'样本观察评分',unit:'分'},
     index:{label:'综合指数',unit:'分'},
     buy:{label:'买入表达评分',unit:'分'},
@@ -14,6 +17,11 @@
   };
   function metricDefinition(point,metric) {
     if (!point?.definition_id) return null;
+    const hours = metrics[metric]?.hours;
+    if (hours) {
+      const node = point.window_scores?.[hours];
+      return node?.version ? JSON.stringify([point.definition_id,node.version,hours]) : null;
+    }
     if (!metrics[metric]?.recent) return point.definition_id;
     const observation = point.recent_observation;
     if (!observation?.version || !observation.time_basis || !observation.window_hours) return null;
@@ -30,10 +38,12 @@
     return `${get('year')}-${get('month')}-${get('day')}`;
   }
   function snapshotValue(point) {
+    if (point?.quality?.valid_fresh_count === 0) return null;
     if (point?.quality?.status === 'ok') return valueFor(point,'index');
     const q = point?.quality;
     const components = point?.score_components;
     if (q?.status !== 'stale' || q.collection_status !== 'ok' || q.failed_sources?.length
+        || !Number.isInteger(q.valid_fresh_count) || q.valid_fresh_count <= 0 || q.valid_fresh_count > q.valid_count
         || !Number.isInteger(q.valid_count) || q.valid_count < 30 || !point.definition_id
         || components?.version !== 'weighted-features-v1') return null;
 
@@ -48,6 +58,15 @@
   }
   function valueFor(point,metric) {
     if (metric === 'snapshot') return snapshotValue(point);
+    const hours = metrics[metric]?.hours;
+    if (hours) {
+      const item = point?.window_scores?.[hours];
+      const q = point?.quality;
+      return point?.definition_id && item?.version === 'snapshot-window-v1' &&
+        q?.collection_status === 'ok' && !q.failed_sources?.length && q.status !== 'collection_failed' &&
+        item.status === 'ok' && Number.isInteger(item.count) && item.count >= 30 &&
+        Number.isFinite(item.score) && item.score >= 0 && item.score <= 100 ? item.score : null;
+    }
     if (metrics[metric]?.recent) {
       const o = point?.recent_observation;
       if (!o || !['ok','insufficient'].includes(o.status) || point.quality?.status === 'collection_failed') return null;
@@ -67,6 +86,9 @@
   function qualityExplanation(point,source) {
     const q = point?.quality;
     if (!q || !q.status) return '未记录样本质量';
+    if (q.status === 'stale' && q.valid_fresh_count === 0) {
+      return '24 小时内没有有效更新，观察评分留空。';
+    }
     if (q.status === 'stale' && Number.isFinite(q.valid_fresh_count) && q.valid_count > 0) {
       const ratio = (q.valid_fresh_count / q.valid_count * 100).toFixed(1);
       const prefix = q.collection_status === 'ok' ? '抓取成功，' : '';
@@ -130,7 +152,23 @@
           && Number.isFinite(priceByDay.get(date)) ? priceByDay.get(date) : null;
       })};
   }
-  const api={buildTrend,todayShanghai,valueFor,metricDefinition,qualityExplanation};
+  function replayFrame(data,end,metric='index'){
+    if (!validDay(end) || !['index','recentCount','recentBuy','window24','window72','window168'].includes(metric))
+      throw new Error('无效回放参数');
+    const dates=Array.from({length:14},(_,i)=>offset(end,i-13));
+    const rows=Object.entries(data.sector_history || {}).map(([key,history])=>{
+      const byDay=new Map(history.filter(p=>p.date<=end).map(p=>[p.date,p]));
+      const points=dates.map(day=>byDay.get(day));
+      const values=points.map(p=>p ? valueFor(p,metric) : null);
+      const ids=points.map(p=>metricDefinition(p,metric));
+      const join=values.map((v,i)=>i>0 && v!==null && values[i-1]!==null && !!ids[i] && ids[i]===ids[i-1]);
+      const delta=join.at(-1) ? Number((values.at(-1)-values.at(-2)).toFixed(2)) : null;
+      return {key,values,join,delta};
+    });
+    return {dates,rows,ranking:rows.filter(r=>r.delta!==null).sort((a,b)=>b.delta-a.delta),
+            label:metrics[metric].label,unit:metrics[metric].unit};
+  }
+  const api={validDay,replayFrame,buildTrend,todayShanghai,valueFor,metricDefinition,qualityExplanation};
   root.TrendModel=api;
   if (typeof module !== 'undefined' && module.exports) module.exports=api;
 })(globalThis);

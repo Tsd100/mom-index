@@ -126,6 +126,8 @@ try {
       await new Promise(r => setTimeout(r, 100));
     }
     assert(ready, 'Chart.js 或历史快照未加载');
+    assert.equal(await evaluate("document.querySelectorAll('#replay-day option').length"),3,'快照日期未载入');
+    assert.equal(await evaluate("document.querySelectorAll('.matrix tbody tr').length"),2,'热力图缺少板块');
     await evaluate(`document.getElementById('trend-range').value='custom';document.getElementById('trend-start').value='2026-10-13';document.getElementById('trend-end').value='2026-10-15';document.getElementById('trend-price').checked=true;renderCharts(trendData)`);
     assert.equal(await evaluate(`document.querySelectorAll('canvas').length`),2,'固定测试区间应生成两张图');
     assert(await evaluate(`document.getElementById('quality-overview')?.textContent.includes('最近抓取成功')`), '缺少质量面板');
@@ -163,6 +165,22 @@ try {
     await new Promise(r=>setTimeout(r,150));
     assert.equal(await evaluate(`document.getElementById('trend-day').value`),'2026-10-15','点选趋势图未联动日期');
     assert(await evaluate(`document.getElementById('trend-detail').textContent.includes('518880')`),'历史标的详情未显示');
+    const windows = await evaluate(`(() => {
+      const windowInputBackup = trendData;
+      const input = structuredClone(trendData);
+      const base = input.sector_history.gold[0];
+      input.sector_history.gold = [30, 29, 37].map((count,i)=>({
+        ...base,date:'2026-10-'+(13+i),quality:{status:'stale',collection_status:'ok'},
+        window_scores:{72:{version:'snapshot-window-v1',count,status:count<30?'insufficient':'ok',score:count<30?null:42}}
+      }));
+      document.getElementById('trend-metric').value='window72';
+      renderCharts(input);
+      const values = Chart.getChart('chart-gold').data.datasets[0].data.slice();
+      document.getElementById('trend-metric').value='index';
+      renderCharts(windowInputBackup);
+      return values;
+    })()`);
+    assert.deepEqual(windows,[42,null,42],'72 小时评分应在样本不足时断线');
     const observationChart = await evaluate(`(() => {
       const data = structuredClone(trendData);
       const strong = data.sector_history.gold[0];

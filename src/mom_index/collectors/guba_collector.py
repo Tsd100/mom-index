@@ -78,14 +78,28 @@ def collect_all(pages: int = None, report: Dict = None) -> Dict[str, List[Dict]]
     """
     pages = pages or MAX_PAGES
     result = {}
+    paused = False
     for sector_key, cfg in SECTORS.items():
         state = {'status': 'ok', 'requested_pages': pages, 'fetched_pages': 0,
                  'parsed_count': 0, 'duplicate_count': 0}
+        if paused:
+            result[sector_key] = []
+            if report is not None:
+                report[sector_key] = dict(state, status='failed', error_type='IdentityChallengeError')
+            continue
         seen = set()
         posts = []
         try:
             for page in range(1, pages + 1):
-                html = fetch_board(cfg["code"], page)
+                try:
+                    html = fetch_board(cfg["code"], page)
+                except (requests.Timeout, requests.ConnectionError) as exc:
+                    # 只重试当前页一次。证书、代理、身份核验和业务错误不重试。
+                    if isinstance(exc, (requests.exceptions.SSLError, requests.exceptions.ProxyError)):
+                        raise
+                    state.setdefault('retried_pages', []).append(page)
+                    time.sleep(2)
+                    html = fetch_board(cfg["code"], page)
                 parsed = parse_posts(html)
                 state['fetched_pages'] += 1
                 state['parsed_count'] += len(parsed)
@@ -112,6 +126,7 @@ def collect_all(pages: int = None, report: Dict = None) -> Dict[str, List[Dict]]
             result[sector_key] = posts
             state['status'] = 'partial' if posts else 'failed'
             state['error_type'] = type(e).__name__
+            paused = isinstance(e, IdentityChallengeError)
         if report is not None:
             report[sector_key] = state
         # 板块之间加延迟
