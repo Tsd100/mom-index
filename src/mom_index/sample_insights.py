@@ -67,6 +67,19 @@ def window_scores(posts, results, quality, now):
     return windows
 
 
+def window_value(data, hours):
+    node = (data.get('window_scores') or {}).get(str(hours)) or {}
+    q = data.get('quality') or {}
+    score = node.get('score')
+    if (q.get('collection_status') != 'ok' or q.get('failed_sources')
+            or q.get('status') == 'collection_failed' or node.get('status') != 'ok'
+            or node.get('version') != 'snapshot-window-v1'
+            or type(node.get('count')) is not int or node['count'] < MIN_POSTS
+            or type(score) not in (float, int) or not isfinite(score) or not 0 <= score <= 100):
+        return None
+    return score
+
+
 def component_change(current, previous):
     unavailable = {'status':'unavailable', 'reason':'缺少同版本完整分量或分量与总分不一致'}
     values = []

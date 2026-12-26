@@ -56,6 +56,8 @@ def build_definition(pages=3):
         'sources': {'xhs_enabled': bool(os.environ.get('RNODE_API_KEY')),
                     'xueqiu_enabled': os.environ.get('MOM_INDEX_ENABLE_XUEQIU') == '1'},
     }
+    if pages is not None and os.getenv('GUBA_ADAPTIVE') == '1':
+        semantic['sampling'] = 'stop_after_full_old_page_168h_v1'
     audit = {**semantic, 'rule_hashes': rules}
     return {'id': digest(semantic), 'audit_id': digest(rules), **audit}
 

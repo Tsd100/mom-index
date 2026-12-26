@@ -32,6 +32,26 @@ def completed_rows(rows, now=None):
     return [result[date] for date in sorted(result)]
 
 
+class MissingAdjusted(ValueError):
+    """保留原响应供展示层校验，不把普通日线用作复权行情。"""
+
+    def __init__(self, node):
+        super().__init__('接口未返回前复权日线')
+        self.node = node
+
+
+def ordinary_display(code, node, benchmark_date, now=None):
+    symbol = ('sh' if code.startswith(('5', '6')) else 'sz') + code
+    if node['qt'][symbol][2] != code:
+        raise ValueError('普通日线标的不符')
+    rows = completed_rows([dict(date=r[0], open=float(r[1]), close=float(r[2]))
+                           for r in node['day']], now)
+    if not rows or rows[-1]['date'] != benchmark_date:
+        raise ValueError('普通日线与基准日期不一致')
+    return dict(source='tencent_day', adjustment='raw', etf=code, rows=rows,
+                rows_hash=digest(rows), benchmark_date=benchmark_date)
+
+
 def fetch_daily(code, days=180, now=None):
     symbol = ('sh' if code.startswith(('5', '6')) else 'sz') + code
     response = requests.get('https://web.ifzq.gtimg.cn/appstock/app/fqkline/get',
@@ -40,8 +60,8 @@ def fetch_daily(code, days=180, now=None):
     node = response.json()['data'][symbol]
     # 不将未复权 day 静默标成 qfq。
     rows = node.get('qfqday')
-    if rows is None:
-        raise ValueError('接口未返回前复权日线')
+    if not rows:
+        raise MissingAdjusted(node)
     parsed = [{'date': r[0], 'open': float(r[1]), 'close': float(r[2])} for r in rows]
     return completed_rows(parsed, now)
 
@@ -62,6 +82,7 @@ def fetch_market(root=DEFAULT_ROOT, days=180):
                'fetched_at': now_local().isoformat(), 'calendar_code': '510300',
                'calendar_basis': 'observed_benchmark_sessions_not_official_calendar',
                'instruments': {}, 'failures': {}}
+    ordinary = {}
     for code in sorted(codes):
         try:
             try:
@@ -74,6 +95,8 @@ def fetch_market(root=DEFAULT_ROOT, days=180):
             dataset['instruments'][code] = {'rows': rows, 'rows_hash': digest(rows)}
             print(f'{code}: {len(rows)} 个已完成交易日 {rows[0]["date"]} ~ {rows[-1]["date"]}')
         except (requests.RequestException, ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
+            if isinstance(error, MissingAdjusted):
+                ordinary[code] = error.node
             dataset['failures'][code] = {'type': type(error).__name__,
                                          'reason': str(error) if isinstance(error, ValueError) else '请求或响应结构异常'}
             print(f'{code}: 获取失败 {type(error).__name__}')
@@ -86,6 +109,12 @@ def fetch_market(root=DEFAULT_ROOT, days=180):
             dataset['display_prices'][code] = fetch_display_daily(code, days)
         except (requests.RequestException, ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
             dataset['failures'][code]['display_error'] = type(error).__name__
+            if code in ordinary:
+                try:
+                    last = dataset['instruments']['510300']['rows'][-1]['date']
+                    dataset['display_prices'][code] = ordinary_display(code, ordinary[code], last)
+                except (ValueError, LookupError, TypeError, AttributeError) as exc:
+                    dataset['failures'][code]['ordinary_error'] = type(exc).__name__
     root.mkdir(parents=True, exist_ok=True)
     snapshots = root / 'market_snapshots'
     snapshots.mkdir(exist_ok=True)
@@ -138,15 +167,18 @@ def add_display_prices(view, supplements, now):
         if prices or code not in supplements:
             continue
         node = supplements[code]
-        if (node.get('source') != 'eastmoney_fqt1' or node.get('adjustment') != 'qfq'
+        kind = (node.get('source'), node.get('adjustment'))
+        if (kind not in {('eastmoney_fqt1', 'qfq'), ('tencent_day', 'raw')}
                 or node.get('etf') != code or node.get('rows_hash') != digest(node.get('rows'))):
             raise ValueError('展示行情校验失败')
         rows = completed_rows(node['rows'], now)
         if not rows:
             continue
+        if kind[1] == 'raw' and rows[-1]['date'] != node.get('benchmark_date'):
+            raise ValueError('普通日线批次日期不一致')
         prices.extend(dict(date=r['date'],price=r['close'],etf=code) for r in rows)
         dates.update(r['date'] for r in rows)
-        coverage[key] = dict(status='ok',source=node['source'],count=len(rows),
+        coverage[key] = dict(status='ok',source=node['source'],adjustment=kind[1],count=len(rows),
                              latest=rows[-1]['date'],rows_hash=node['rows_hash'])
     view['price_real_dates'] = sorted(dates)
     count = sum(bool(view['price_history'][k]) for k in view['instruments'])

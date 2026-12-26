@@ -309,7 +309,9 @@ def get_dashboard_data() -> Dict:
                 node = market.get('instruments', {}).get(code)
                 if node is None:
                     failure = market.get('failures', {}).get(code, {})
-                    coverage[sector] = {'status':'missing', 'error_type':failure.get('type')}
+                    coverage[sector] = {'status':'missing', 'error_type':failure.get('type'),
+                                        'display_error':failure.get('display_error'),
+                                        'ordinary_error':failure.get('ordinary_error')}
                     continue
                 try:
                     if node['rows_hash'] != digest(node['rows']):
@@ -359,8 +361,11 @@ def get_dashboard_data() -> Dict:
                 if extra['date'] == day and extra['hash'] == digest(extra['prices']):
                     for code, node in extra['prices'].items():
                         last = node['rows'][-1]
-                        if last['date'] == day and abs(last['close'] - node['checked_close']) <= 0.00501:
-                            supplements.setdefault(code, node)
+                        if node.get('source') == 'eastmoney_fqt1' and last['date'] == day and abs(last['close'] - node['checked_close']) <= 0.00501:
+                            if code not in supplements or supplements[code].get('source') == 'tencent_day':
+                                if node.get('adjustment') == 'qfq' and node.get('rows_hash') == digest(node['rows']):
+                                    completed_rows(node['rows'], fetched)
+                                    supplements[code] = node
             except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
                 pass
         for code, node in supplements.items():

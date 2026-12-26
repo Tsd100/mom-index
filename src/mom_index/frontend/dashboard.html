@@ -145,13 +145,26 @@ h2{font-size:17px}h3{font-size:15px}
 #replay .trend-controls{margin:14px 0;gap:7px}
 @media(max-width:1000px){.replay-grid{grid-template-columns:100%}.rank ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:4px 16px}}
 @media(max-width:560px){nav{gap:0;justify-content:space-between;font-size:12px}#replay{padding:12px}#replay .trend-controls select{font-size:12px;padding:6px 3px}}
+#window-monitor{margin:18px 0}
+#window-monitor .section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#window-days{padding:6px;border:1px solid var(--line);border-radius:7px;background:white}
+.window-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}
+.window-grid button{background:#f4f7ff;border:1px solid #dfe7fd;border-radius:12px;padding:12px;text-align:left;color:#283758;font:inherit;cursor:pointer}
+.window-grid button:hover,.window-grid button:focus-visible{border-color:var(--blue)}
+.window-grid strong{display:block;font-size:21px;color:var(--blue);margin:4px 0}
+.window-grid small{display:block;font-size:12px;line-height:1.7}
+#window-monitor table{width:100%;font-size:13px;text-align:right;font-variant-numeric:tabular-nums}
+#window-monitor th,#window-monitor td{padding:7px 3px;border-bottom:1px solid var(--line)}
+#window-monitor th:first-child{text-align:left}
+#window-monitor td button{border:0;color:var(--blue);background:transparent;cursor:pointer;text-decoration:underline}
+@media(max-width:680px){.window-grid{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
 <body>
 
 <header class="header"><div class="mast">
   <div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#3756d4"/><path d="M7 24V13l6 7 5-11 5 11 6-7v11" fill="none" stroke="white" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><h1>宝妈指数</h1></div>
-  <nav><a class="current" href="#trend-workspace">趋势总览</a><a href="#replay">历史回放</a><a href="#quality-overview">数据质量</a><a href="#daily-summary">每日变化</a><a href="#top-posts">典型帖子</a></nav>
+  <nav><a class="current" href="#trend-workspace">趋势总览</a><a href="#replay">历史回放</a><a href="#window-monitor">数据质量</a><a href="#daily-summary">每日变化</a><a href="#top-posts">典型帖子</a></nav>
   <div class="tools"><span id="update-time"></span><button type="button" aria-label="重新读取快照" title="重新读取快照" onclick="location.reload()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg></button></div>
 </div></header>
 <main class="container">
@@ -211,6 +224,10 @@ h2{font-size:17px}h3{font-size:15px}
       <button id="replay-prev">上一期</button><button id="replay-play">播放</button><button id="replay-next">下一期</button>
     </div>
     <div id="replay-body"></div>
+  </section>
+  <section class="daily-summary" id="window-monitor" hidden>
+    <div class="section-head"><h2>指数覆盖与连续性</h2><select id="window-days" aria-label="统计周期"><option value="7">近 7 天</option><option value="14">近 14 天</option><option value="30">近 30 天</option></select></div>
+    <div id="window-content"></div>
   </section>
   <section class="daily-summary" id="quality-overview" aria-live="polite"></section>
   <section class="daily-summary" id="recent-observations" aria-live="polite"></section>
@@ -516,14 +533,60 @@ function renderCoverage(data) {
   ];
   panel.innerHTML = '<div class="coverage-strip">'+metrics.map(([label,value,warn],i)=>
     `<div class="${warn?'attention':''}"><svg style="background:${icons[i][1]}" viewBox="0 0 24 24" stroke="${icons[i][0]}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="${icons[i][2]}"/></svg><div>${label}<strong>${String(value).replace('/','<small>/')}${String(value).includes('/')?'</small>':''}</strong></div></div>`).join('')+'</div>';
-  const notes = [snapshotExpired(data) && '快照已过期，暂停当前判断', missing.length && '缺少历史价格 · '+missing.join('、'),
+  const ordinary = sectors.filter(([k])=>data.market_status?.sectors?.[k]?.source==='tencent_day').map(([k])=>SECTOR_NAMES[k] || k);
+  const notes = [ordinary.length && '未复权，仅展示 · '+ordinary.join('、'),snapshotExpired(data) && '快照已过期，暂停当前判断', missing.length && '缺少历史价格 · '+missing.join('、'),
     zero.length && '无有效更新 · '+zero.join('、'), failed.length && '采集失败 · '+failed.join('、')];
   const note = document.createElement('p');
   note.textContent = notes.filter(Boolean).join('　');
   if(note.textContent) panel.append(note);
 }
 
+function renderWindows(data) {
+  const panel=document.getElementById('window-monitor');
+  const select=document.getElementById('window-days');
+  const days=Number(select.value), report=TrendModel.compareWindows(data,days);
+  panel.hidden=!report?.rows.length;
+  if(panel.hidden) {
+    select.onchange=null;
+    document.getElementById('window-content').replaceChildren();
+    return;
+  }
+  const {dates,rows,totals}=report, names=['正式指数','24 小时','72 小时','7 天'];
+  const name=k=>SECTOR_NAMES[k] || k;
+  const alerts=rows.filter(r=>r.gap>=5).map(r=>name(r.key));
+  const gaps=rows.filter(r=>r.missing).length;
+  const ordinary=rows.filter(r=>data.market_status?.sectors?.[r.key]?.source==='tencent_day').map(r=>name(r.key));
+  const content=document.getElementById('window-content');
+  content.innerHTML='<p>'+dates[0]+' 至 '+dates.at(-1)+' · 按自然日统计，缺失日期计入分母。点击卡片查看当前板块趋势。</p>'+
+    '<div class="window-grid">'+totals.map((t,i)=>
+      '<button type="button" data-metric="'+t.metric+'">'+names[i]+'<strong>'+t.today+' / '+rows.length+'</strong><small>最新快照可用板块</small><small>期间覆盖 '+t.count+' / '+(days*rows.length)+'</small><small>日均绝对变化 '+(t.mean==null?'—':t.mean.toFixed(2)+' 分')+' · '+t.changes+' 对</small></button>'
+    ).join('')+'</div><p>分窗评分只用快照内去重、去垃圾后至少 30 条的窗口样本，按列表更新时间统计，独立于正式指数。变化只比较同口径相邻日。</p>'+
+    (alerts.length?'<p>连续至少 5 天有采集记录但无正式值 · '+escapeHtml(alerts.join('、'))+'</p>':'')+
+    (gaps?'<p>'+gaps+' 个板块在统计期内缺少部分日期记录。</p>':'')+
+    (ordinary.length?'<p>腾讯普通日线，仅展示，未纳入回测 · '+escapeHtml(ordinary.join('、'))+'</p>':'')+
+    '<details><summary>查看最新快照评分，点击分值切换趋势</summary><div style="overflow:auto"><table><thead><tr><th>板块</th>'+
+    names.map(n=>'<th>'+n+'</th>').join('')+'</tr></thead><tbody>'+
+    rows.map((row,r)=>'<tr><th>'+escapeHtml(name(row.key))+'</th>'+row.cells.map((c,i)=>'<td>'+(c.value==null?'—':
+      '<button type="button" data-row="'+r+'" data-metric="'+totals[i].metric+'">'+c.value.toFixed(1)+'</button>')+'</td>').join('')+'</tr>').join('')+
+    '</tbody></table></div></details>';
+  select.onchange=()=>renderWindows(data);
+  content.onclick=e=>{
+    const button=e.target.closest('button[data-metric]');
+    if(!button) return;
+    const row=rows[button.dataset.row];
+    if(row) document.getElementById('trend-sector').value=row.key;
+    document.getElementById('trend-metric').value=button.dataset.metric;
+    document.getElementById('trend-range').value='custom';
+    document.getElementById('trend-start').value=dates[0];
+    document.getElementById('trend-end').value=dates.at(-1);
+    document.getElementById('trend-day').value=dates.at(-1);
+    renderCharts(data);
+    document.getElementById('trend-workspace').scrollIntoView();
+  };
+}
+
 function renderQualityOverview(data) {
+  renderWindows(data);
   renderCoverage(data);
   const panel = document.getElementById('quality-overview');
   panel.innerHTML = '<h2>采集与样本质量</h2>';
@@ -791,7 +854,7 @@ function renderTrendDetail(day) {
   const market = trendData.market_status?.sectors?.[sector];
   const marketNote = prices.length ? '历史价格最近日期 '+prices.at(-1).date :
     '缺少历史价格 · '+({invalid:'校验失败',empty:'没有已完成日线',missing:'缺少标的记录'}[market?.status] || '旧快照未记录原因');
-  const origin = market?.source==='eastmoney_fqt1' ? ' · 东方财富前复权，末日收盘价经腾讯核对，仅供展示' : '';
+  const origin = market?.source==='tencent_day' ? ' · 腾讯普通日线，未复权，仅供展示' : market?.source==='eastmoney_fqt1' ? ' · 东方财富前复权，末日收盘价经腾讯核对，仅供展示' : '';
   panel.innerHTML += '<p>'+escapeHtml(marketNote+origin)+'</p>';
   if (point.window_scores && Object.keys(point.window_scores).length) {
     const labels = [24,72,168].map(h=>{
@@ -859,6 +922,8 @@ function renderCharts(data) {
   }
   if (trendView.recent) summary.textContent += ' 近期曲线使用各日采集快照的时间窗口。方向分布仅展示达到近期观察门槛的日期。';
   if (document.getElementById('trend-price').checked && !trendView.prices.some(value=>value!==null)) summary.textContent+=' 所选区间没有可叠加的同标的核验行情。';
+  if (document.getElementById('trend-price').checked && data.market_status?.sectors?.[options.sector]?.source==='tencent_day')
+    summary.textContent+=' 叠加腾讯普通日线，未复权，仅供展示。';
   const recorded=trendView.points.filter(point=>!point.missing);
   const day=dayPicker.value>=trendView.start && dayPicker.value<=trendView.end ? dayPicker.value : recorded.at(-1)?.date || trendView.end;
   dayPicker.value=day;renderTrendDetail(day);
@@ -1072,6 +1137,9 @@ function renderRuntimeStatus(state) {
   const result = state.result || {};
   panel.style.display = 'block';
   panel.textContent = `NAS 自动采集：每天 ${state.collection_time}（上海时间）；${names[state.status] || '等待采集'}。` +
+    (result.snapshot_windows ? ' 发布快照可用板块 · 24 小时 '+result.snapshot_windows['24']+'，72 小时 '+result.snapshot_windows['72']+'，7 天 '+result.snapshot_windows['168']+'。' : '') +
+    (result.ordinary_price_sectors?.length ? ' 普通日线仅展示 '+result.ordinary_price_sectors.length+' 个板块。' : '') +
+    (result.missing_price_sectors?.length ? ' 缺少行情 '+result.missing_price_sectors.length+' 个板块。' : '') +
     (result.retained_snapshot ? ' 本次未替换当天较优快照。' : '') +
     (result.identity_challenge ? ' 来源要求身份核验，本轮暂停重试。' : '') +
     (state.next_run_at ? ` 下次运行：${state.next_run_at}。` : '') +
@@ -1113,11 +1181,13 @@ function loadData() {
     })
     .catch(err => {
       trendData=null;trendView=null;setupReplay({});
+      document.getElementById('window-monitor').hidden=true;
+      document.getElementById('window-days').onchange=null;
       document.getElementById('diagnostics').open=true;
       document.getElementById('board-name').textContent='板块趋势';
       activeCharts.forEach(chart => chart.destroy());
       activeCharts = [];
-      ['coverage', 'legend', 'signals-panel', 'charts', 'top-posts', 'daily-summary', 'quality-overview', 'recent-observations','trend-boards','trend-summary','trend-detail'].forEach(id => {
+      ['window-content', 'coverage', 'legend', 'signals-panel', 'charts', 'top-posts', 'daily-summary', 'quality-overview', 'recent-observations','trend-boards','trend-summary','trend-detail'].forEach(id => {
         document.getElementById(id).replaceChildren();
       });
       const banner = document.getElementById('mock-banner');

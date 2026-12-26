@@ -168,7 +168,40 @@
     return {dates,rows,ranking:rows.filter(r=>r.delta!==null).sort((a,b)=>b.delta-a.delta),
             label:metrics[metric].label,unit:metrics[metric].unit};
   }
-  const api={validDay,replayFrame,buildTrend,todayShanghai,valueFor,metricDefinition,qualityExplanation};
+  // Use calendar days so a missing collection cannot disappear from the denominator.
+  function compareWindows(data, days=7) {
+    const end=data.latest?.date;
+    if (!validDay(end) || ![7,14,30].includes(days)) return null;
+    const dates=Array.from({length:days},(_,i)=>offset(end,i+1-days));
+    const metrics=['index','window24','window72','window168'];
+    const rows=Object.keys(data.latest.sectors || {}).map(key=>{
+      const history=new Map((data.sector_history?.[key] || []).map(p=>[p.date,p]));
+      const points=dates.map(d=>history.get(d));
+      const cells=metrics.map(metric=>{
+        const values=points.map(p=>p ? valueFor(p,metric) : null);
+        let changes=0, sum=0;
+        for(let i=1;i<days;i++){
+          const id=metricDefinition(points[i],metric);
+          if(id && id===metricDefinition(points[i-1],metric) && values[i]!=null && values[i-1]!=null){
+            sum+=Math.abs(values[i]-values[i-1]);changes++;
+          }
+        }
+        return {value:values.at(-1),count:values.filter(v=>v!=null).length,changes,sum};
+      });
+      let gap=0;
+      for(let i=days-1;i>=0 && points[i] && valueFor(points[i],'index')==null;i--) gap++;
+      return {key,cells,gap,missing:points.filter(p=>!p).length};
+    });
+    const totals=metrics.map((metric,i)=>{
+      const cells=rows.map(row=>row.cells[i]);
+      const changes=cells.reduce((n,c)=>n+c.changes,0);
+      return {metric,today:cells.filter(c=>c.value!=null).length,
+        count:cells.reduce((n,c)=>n+c.count,0),changes,
+        mean:changes ? cells.reduce((n,c)=>n+c.sum,0)/changes : null};
+    });
+    return {dates,rows,totals};
+  }
+  const api={compareWindows,validDay,replayFrame,buildTrend,todayShanghai,valueFor,metricDefinition,qualityExplanation};
   root.TrendModel=api;
   if (typeof module !== 'undefined' && module.exports) module.exports=api;
 })(globalThis);

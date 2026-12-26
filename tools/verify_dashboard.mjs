@@ -126,6 +126,11 @@ try {
       await new Promise(r => setTimeout(r, 100));
     }
     assert(ready, 'Chart.js 或历史快照未加载');
+    assert.equal(await evaluate("document.querySelectorAll('.window-grid button').length"),4);
+    await evaluate(`document.querySelector('.window-grid button[data-metric="window72"]').click()`);
+    assert.deepEqual(await evaluate('[trendView.metric,trendView.start,trendView.end]'),
+      ['window72','2026-10-09','2026-10-15']);
+    await evaluate("document.getElementById('trend-metric').value='snapshot'");
     assert.equal(await evaluate("document.querySelectorAll('#replay-day option').length"),3,'快照日期未载入');
     assert.equal(await evaluate("document.querySelectorAll('.matrix tbody tr').length"),2,'热力图缺少板块');
     await evaluate(`document.getElementById('trend-range').value='custom';document.getElementById('trend-start').value='2026-10-13';document.getElementById('trend-end').value='2026-10-15';document.getElementById('trend-price').checked=true;renderCharts(trendData)`);

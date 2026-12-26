@@ -1,5 +1,5 @@
 x-mom-image: &mom-image
-  image: mom-index:2026.12.17.1
+  image: mom-index:2026.12.26.1
   build:
     context: .
     dockerfile: docker/Dockerfile
@@ -41,6 +41,7 @@ services:
       MOM_INDEX_FRONTEND_DATA_DIR: /app/output/frontend/data
       COLLECTION_TIME: "${COLLECTION_TIME:-17:00}"
       RUN_ON_STARTUP: "${RUN_ON_STARTUP:-1}"
+      GUBA_ADAPTIVE: "${GUBA_ADAPTIVE:-0}"
       GUBA_PAGES: "${GUBA_PAGES:-3}"
       XHS_ALLOW_MOCK: "0"
       RNODE_API_KEY: "${RNODE_API_KEY:-}"

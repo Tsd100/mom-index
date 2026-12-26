@@ -1,7 +1,20 @@
 const assert = require('node:assert/strict');
-const {buildTrend,valueFor,qualityExplanation} = require('../src/mom_index/frontend/trend-model.js');
+const {compareWindows,buildTrend,valueFor,qualityExplanation} = require('../src/mom_index/frontend/trend-model.js');
 const point=(date,index=40,definition='v1')=>({date,index,definition_id:definition,quality:{status:'ok',valid_count:35},details:{mom_buy_index:22,mom_sell_index:11}});
 const data={sector_history:{gold:[point('2026-11-01'),point('2026-11-03',55)]},price_history:{gold:[{date:'2026-11-02',price:9}]}};
+{
+  const latest={date:'2026-11-05',sectors:{gold:{}}};
+  const history=[...data.sector_history.gold,point('2026-11-04',45,'v2'),point('2026-11-05',50,'v2')];
+  const summary=compareWindows({latest,sector_history:{gold:history}});
+  assert.equal(summary.rows[0].missing,3);
+  assert.equal(summary.totals[0].count,4);
+  assert.equal(summary.totals[0].changes,1);
+  assert.equal(summary.totals[0].mean,5);
+  assert.equal(summary.totals[1].mean,null);
+  assert.equal(compareWindows({},7),null);
+  const stale=summary.dates.map(date=>({date,quality:{status:'stale'},definition_id:'v2'}));
+  assert.equal(compareWindows({latest,sector_history:{gold:stale}}).rows[0].gap,7);
+}
 const options={sector:'gold',range:'custom',start:'2026-11-01',end:'2026-11-03',metric:'index'};
 let view=buildTrend(data,options,'2026-11-08');
 assert.deepEqual(view.dates,['2026-11-01','2026-11-02','2026-11-03']);

@@ -245,9 +245,11 @@ def _run_demo(horizons=(5, 10, 20), include_mock=True, do_calibrate=False):
     print(f"\n📄 报告已保存: {report_path}")
 
 
-def run(horizons=(5, 10, 20), include_mock=False, do_calibrate=False, reconstructed=None):
+def run(horizons=(5, 10, 20), include_mock=False, do_calibrate=False, reconstructed=None, window_hours=None):
     """正式路径使用完整日线；旧快照逻辑只保留为显式演示。"""
     if include_mock:
+        if window_hours is not None:
+            raise ValueError("分窗研究不支持演示数据")
         if reconstructed:
             raise ValueError('演示与重算研究不能混用')
         return _run_demo(horizons, True, do_calibrate)
@@ -273,7 +275,10 @@ def run(horizons=(5, 10, 20), include_mock=False, do_calibrate=False, reconstruc
         body = {k: v for k, v in market.items() if k != 'dataset_id'}
         if digest(body) != market['dataset_id']:
             raise ValueError('行情批次内容校验失败')
-    report = evaluate(records, market, tuple(horizons), allow_reconstructed=bool(reconstructed))
+    report = evaluate(records, market, tuple(horizons), allow_reconstructed=bool(reconstructed),
+                      window_hours=window_hours)
+    if window_hours:
+        report_dir = report_dir / f'window_{window_hours}h'
     report['mode'] = 'reconstructed' if reconstructed else 'production'
     report['generated_at'] = datetime.now().astimezone().isoformat()
     text = render_report(report)
@@ -298,6 +303,8 @@ if __name__ == "__main__":
     parser.add_argument("--calibrate", action="store_true",
                         help="执行阈值校准（样本充足时）")
     parser.add_argument('--reconstructed', help='显式选择重算版本目录，不混入生产数据')
+    parser.add_argument('--window-hours', type=int, choices=(24, 72, 168),
+                        help='独立分窗评分回测，结果与正式报告分开')
     args = parser.parse_args()
     run(horizons=tuple(args.horizons), include_mock=args.include_mock,
-        do_calibrate=args.calibrate, reconstructed=args.reconstructed)
+        do_calibrate=args.calibrate, reconstructed=args.reconstructed, window_hours=args.window_hours)

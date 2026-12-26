@@ -88,6 +88,7 @@ class QualityTests(unittest.TestCase):
             result = nas_runtime.collect_once(self.root,self.root/'public')
         self.assertEqual(result['status'],'failed')
         self.assertEqual(result['valid_sectors'],0)
+        self.assertEqual(result['snapshot_windows'], {'24':0, '72':0, '168':0})
         self.assertTrue(result['retained_snapshot'])
         self.assertTrue(result['identity_challenge'])
 
@@ -123,6 +124,50 @@ class QualityTests(unittest.TestCase):
         view['price_history']['test'][0]['price']=7
         add_display_prices(view,{'159992':supplement},now_local())
         self.assertEqual(view['price_history']['test'][0]['price'],7)
+
+    def test_ordinary_prices_are_display_only(self):
+        from mom_index import market_data as md
+        raw = {'qt': {'sz159992': ['0', 'ETF', '159992']}, 'day': [['2026-03-02', '1', '2']]}
+        with self.assertRaises(ValueError):
+            md.ordinary_display('159992', raw, '2026-03-03')
+        with patch.object(md, 'SECTORS', {'drug': {'etf': '159992'}}), \
+             patch.object(md, 'fetch_daily', side_effect=[md.MissingAdjusted(raw),
+                 [dict(date='2026-03-02', open=1, close=2)]]), \
+             patch.object(md, 'fetch_display_daily', side_effect=requests.Timeout()):
+            market = md.fetch_market(self.root)
+            self.assertNotIn('159992', market['instruments'])
+            self.assertIn('159992', market['failures'])
+            prices = market['display_prices']
+            view = dict(instruments=md.SECTORS, market_status={}, price_history={})
+            md.add_display_prices(view, prices, now_local())
+            self.assertEqual('raw', view['market_status']['sectors']['drug']['adjustment'])
+            prices['159992']['rows'][0]['close'] = 9
+            view['price_history'].clear()
+            with self.assertRaises(ValueError):
+                md.add_display_prices(view, prices, now_local())
+        raw['qt']['sz159992'][2] = '159993'
+        with self.assertRaises(ValueError):
+            md.ordinary_display('159992', raw, '2026-03-02')
+
+    def test_adaptive_sampling_boundaries_and_identity(self):
+        from os import environ
+        now = now_local()
+        old = [dict(id=str(i), list_updated_at=(now-timedelta(days=8)).isoformat()) for i in range(30)]
+        self.assertFalse(guba.beyond_windows(old[:29], now))
+        self.assertFalse(guba.beyond_windows(old+[{}], now))
+        self.assertFalse(guba.beyond_windows(old+[dict(list_updated_at=now.isoformat())], now))
+        with patch.dict(environ, GUBA_ADAPTIVE='0'):
+            baseline = build_definition()['id']
+        with patch.dict(environ, GUBA_ADAPTIVE='1'), \
+             patch.object(guba, 'SECTORS', {'gold': guba.SECTORS['gold']}), \
+             patch.object(guba._ad, 'sleep_like_human'), patch.object(guba, 'fetch_board') as fetch, \
+             patch.object(guba, 'parse_posts', return_value=old):
+            report = {}
+            self.assertEqual(len(guba.collect_all(3, report)['gold']), 30)
+            self.assertEqual(fetch.call_count, 1)
+            self.assertEqual(report['gold']['stop_reason'], 'outside_168h')
+        with patch.dict(environ, GUBA_ADAPTIVE='1'):
+            self.assertNotEqual(baseline, build_definition()['id'])
 
     def test_verified_replay_windows(self):
         import sqlite3

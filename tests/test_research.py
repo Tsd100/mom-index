@@ -35,6 +35,28 @@ def stamp_market(market):
 
 
 class ResearchTests(unittest.TestCase):
+    def test_window_research_isolated_and_gated(self):
+        from mom_index.research import evaluate
+        record = sample_record(index=None)
+        sector = record['sectors']['gold']
+        sector['quality'] = dict(status='stale', collection_status='ok')
+        node = dict(version='snapshot-window-v1', count=30, score=18, status='ok')
+        sector['window_scores'] = {'24': node}
+        def samples(hours=24):
+            return evaluate([record], market_fixture(), (1,), window_hours=hours)['samples']
+        self.assertEqual([], samples(None))
+        self.assertEqual([], samples(72))
+        self.assertEqual(samples()[0]['index'], 18)
+        self.assertIsNone(sector['index'])
+        self.assertNotEqual(samples()[0]['definition_id'], sector['definition_id'])
+        for field, bad in [('score', float('nan')), ('count', 29), ('version', 'old')]:
+            old = node[field]
+            node[field] = bad
+            self.assertEqual([], samples())
+            node[field] = old
+        sector['quality']['failed_sources'] = ['guba']
+        self.assertEqual([], samples())
+
     def test_mappings_use_the_same_board_and_price_instrument(self):
         from mom_index.instruments import SECTORS
         self.assertEqual(len(SECTORS), 12)

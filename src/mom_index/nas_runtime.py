@@ -17,8 +17,8 @@ from mom_index.market_data import fetch_market
 from mom_index.pipeline import run_pipeline, publish_dashboard
 from mom_index.provenance import SHANGHAI, now_local
 
-VERSION = '2026.12.17.1'
-BUILD = 'quality-replay-20261217.1'
+VERSION = '2026.12.26.1'
+BUILD = 'window-coverage-20261226.1'
 FRONTEND = Path(__file__).parent / 'frontend'
 
 
@@ -79,6 +79,15 @@ def collect_once(root, public):
         dashboard = run_pipeline(publish=False)
         publish_dashboard(dashboard, public)
         sectors = (dashboard.get('latest') or {}).get('sectors', {})
+        from mom_index.sample_insights import window_value
+        result['snapshot_windows'] = {
+            str(hours): sum(window_value(sector, hours) is not None for sector in sectors.values())
+            for hours in (24, 72, 168)}
+        coverage = dashboard.get('market_status', {}).get('sectors', {})
+        result['ordinary_price_sectors'] = sorted(
+            key for key, node in coverage.items() if node.get('source') == 'tencent_day')
+        result['missing_price_sectors'] = sorted(
+            key for key, node in coverage.items() if node.get('status') != 'ok')
         attempt = dashboard.get('last_attempt', {})
         statuses = attempt.get('quality') or {
             k:s.get('quality', {}).get('status') for k,s in sectors.items()}

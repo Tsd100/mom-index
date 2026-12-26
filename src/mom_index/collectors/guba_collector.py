@@ -70,6 +70,14 @@ def parse_posts(html_content: str) -> List[Dict]:
     return posts
 
 
+def beyond_windows(posts, now):
+    """仅在整页可确认已超出最长观察窗口时结束。"""
+    from mom_index.provenance import MIN_POSTS, parse_list_time
+    times = [parse_list_time(p.get('list_updated_at'), now) for p in posts]
+    return len(times) >= MIN_POSTS and all(
+        stamp and (now - stamp).total_seconds() > 168 * 3600 for stamp in times)
+
+
 def collect_all(pages: int = None, report: Dict = None) -> Dict[str, List[Dict]]:
     """采集所有板块 — 翻多页 + 按帖子ID去重，带人类延迟防触发风控
 
@@ -117,6 +125,11 @@ def collect_all(pages: int = None, report: Dict = None) -> Dict[str, List[Dict]]
                 print(f"  [{cfg['name']}] 第{page}页 解析{len(parsed)}条 新增{new_count}条")
                 if new_count == 0:
                     break
+                if page < pages and os.getenv('GUBA_ADAPTIVE') == '1':
+                    from mom_index.provenance import now_local
+                    if beyond_windows(parsed, now_local()):
+                        state['stop_reason'] = 'outside_168h'
+                        break
                 # 翻页之间加延迟
                 _ad.sleep_like_human("scroll")
             result[sector_key] = posts

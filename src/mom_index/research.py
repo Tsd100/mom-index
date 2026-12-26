@@ -8,7 +8,12 @@ from mom_index.market_data import completed_rows
 from mom_index.provenance import verified_record, SHANGHAI, digest
 
 
-def evaluate(records, market, horizons=(5, 10, 20), allow_reconstructed=False):
+from mom_index.sample_insights import window_value
+
+
+def evaluate(records, market, horizons=(5, 10, 20), allow_reconstructed=False, window_hours=None):
+    if window_hours is not None and (type(window_hours) is not int or window_hours not in (24, 72, 168)):
+        raise ValueError('无效的研究窗口')
     if not horizons or any(type(h) is not int or h <= 0 for h in horizons):
         raise ValueError('观察周期必须是正整数')
     skipped, samples, seen = Counter(), [], set()
@@ -45,7 +50,11 @@ def evaluate(records, market, horizons=(5, 10, 20), allow_reconstructed=False):
             skipped['unknown_signal_time'] += 1
             continue
         for sector, data in record.get('sectors', {}).items():
-            if data.get('quality', {}).get('status') != 'ok' or data.get('index') is None:
+            if window_hours:
+                score = window_value(data, window_hours)
+            else:
+                score = data.get('index') if data.get('quality', {}).get('status') == 'ok' else None
+            if score is None:
                 skipped['bad_quality'] += 1
                 continue
             instrument = record_instrument(record, sector)
@@ -56,6 +65,8 @@ def evaluate(records, market, horizons=(5, 10, 20), allow_reconstructed=False):
             if not definition:
                 skipped['unknown_definition'] += 1
                 continue
+            if window_hours:
+                definition = digest([definition, 'snapshot-window-v1', window_hours])
             key = (sector, definition, code, date)
             if key in seen:
                 skipped['duplicate_signal'] += 1
@@ -85,10 +96,10 @@ def evaluate(records, market, horizons=(5, 10, 20), allow_reconstructed=False):
                 if len(past) >= 6 and all(d in bars[code] for d in past[-6:]):
                     momentum = 1 if bars[code][past[-1]]['close'] > bars[code][past[-6]]['close'] else 0
                 # 只比较多头/现金暴露；高温或中性不持仓，低温持有ETF。不模拟不可执行的空头。
-                exposure = 1 if data['index'] < 20 else 0
+                exposure = 1 if score < 20 else 0
                 samples.append({'sector': sector, 'definition_id': definition, 'etf': code,
                                 'signal_date': date, 'signal_at': timestamp.isoformat(),
-                                'index': data['index'], 'horizon': horizon,
+                                'index': score, 'horizon': horizon,
                                 'entry_date': entry, 'exit_date': exit,
                                 'etf_return': etf_return, 'benchmark_return': benchmark,
                                 'sentiment_exposure': exposure, 'sentiment_return': exposure * etf_return,
@@ -114,7 +125,7 @@ def evaluate(records, market, horizons=(5, 10, 20), allow_reconstructed=False):
                        'momentum_mean': mean(r['momentum_return'] for r in momentum_rows) if momentum_rows else None,
                        'sentiment_minus_momentum': mean(r['sentiment_return'] - r['momentum_return'] for r in momentum_rows) if momentum_rows else None})
     return {'schema_version': 1, 'method': 'next_session_open_to_nth_session_close',
-            'market_dataset_id': market.get('dataset_id'), 'horizons': list(horizons),
+            'window_hours': window_hours, 'market_dataset_id': market.get('dataset_id'), 'horizons': list(horizons),
             'samples': samples, 'groups': groups, 'skipped': dict(skipped)}
 
 
@@ -127,6 +138,8 @@ def render_report(report):
              '交易日日历取沪深300ETF已观察日线，不能证明供应商未遗漏交易日。', '',
              f'行情批次：{report.get("market_dataset_id") or "无"}',
              f'可计算窗口：{len(report["samples"])}；跳过原因：{json_text(report["skipped"])}', '']
+    if report.get('window_hours'):
+        lines.insert(1, f"独立研究 · {report['window_hours']} 小时快照评分，沿用固定阈值，仅作对照。")
     if not report['groups']:
         lines.append('**样本不足：尚无满足来源、质量、标的与完整未来交易日要求的样本，不能判断指标有效性。**')
     else:
