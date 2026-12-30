@@ -14,11 +14,12 @@ from urllib.request import urlopen
 from uuid import uuid4
 
 from mom_index.market_data import fetch_market
+from mom_index.source_monitor import attach as attach_source_monitor
 from mom_index.pipeline import run_pipeline, publish_dashboard
 from mom_index.provenance import SHANGHAI, now_local
 
-VERSION = '2026.12.26.1'
-BUILD = 'window-coverage-20261226.1'
+VERSION = '2026.12.30.1'
+BUILD = 'source-monitor-20261230.1'
 FRONTEND = Path(__file__).parent / 'frontend'
 
 
@@ -77,6 +78,7 @@ def collect_once(root, public):
         print(f'日线获取失败：{type(error).__name__}；继续情绪采集', flush=True)
     try:
         dashboard = run_pipeline(publish=False)
+        attach_source_monitor(dashboard, root)
         publish_dashboard(dashboard, public)
         sectors = (dashboard.get('latest') or {}).get('sectors', {})
         from mom_index.sample_insights import window_value
@@ -125,6 +127,7 @@ def collector(root, public, daily='17:00', run_on_startup=True):
         from mom_index.analyzer.signal import generate_signals
         dashboard = get_dashboard_data()
         dashboard['signals'] = generate_signals(dashboard)
+        attach_source_monitor(dashboard, root)
         publish_dashboard(dashboard, public)
     except Exception as error:
         print(f'启动时恢复看板失败：{type(error).__name__}；保留已发布快照', flush=True)

@@ -569,6 +569,41 @@ function renderWindows(data) {
     rows.map((row,r)=>'<tr><th>'+escapeHtml(name(row.key))+'</th>'+row.cells.map((c,i)=>'<td>'+(c.value==null?'—':
       '<button type="button" data-row="'+r+'" data-metric="'+totals[i].metric+'">'+c.value.toFixed(1)+'</button>')+'</td>').join('')+'</tr>').join('')+
     '</tbody></table></div></details>';
+  const monitor=data.source_monitor;
+  if(monitor?.status==='ok' && monitor.date===data.latest.date){
+    const entries=Object.entries(monitor.rows || {});
+    const eligible=entries.filter(([,r])=>r.counts[1]>=30).length;
+    const detail=document.createElement('details');
+    detail.id='source-check';
+    detail.className='summary-note';
+    const title=document.createElement('summary');
+    title.textContent='股吧来源核对 · 72 小时本标的有效样本达到 30 条的板块 '+eligible+' / '+entries.length;
+    detail.append(title);
+    const caption=document.createElement('p');
+    caption.textContent='截至 '+monitor.date+'，按帖子链接归属统计。各窗口去重并剔除垃圾帖，仍可能包含公告。未通过来源核验的板块不列入，不影响正式指数。';
+    detail.append(caption);
+    const wrap=document.createElement('div');
+    wrap.style.overflowX='auto';
+    const table=document.createElement('table');
+    table.innerHTML='<thead><tr><th>板块</th><th>本标的链接 / 股吧记录</th><th>24 小时</th><th>72 小时</th><th>7 天</th></tr></thead>';
+    const body=table.createTBody();
+    for(const [key,row] of entries){
+      const tr=body.insertRow();
+      const th=document.createElement('th');
+      th.textContent=name(key);
+      tr.append(th);
+      for(const v of [row.linked+' / '+row.total,...row.counts]) tr.insertCell().textContent=v;
+    }
+    wrap.append(table);detail.append(wrap);content.append(detail);
+    const note=document.createElement('p');
+    note.textContent='样本外观察 · '+monitor.cutoff+' 之后已发布同口径快照 '+monitor.days+' 天。'+
+      (monitor.days?'回测需另行核验原始样本与后续行情。':'等待新快照。');
+    content.append(note);
+  } else if(monitor) {
+    const note=document.createElement('p');
+    note.textContent='来源统计暂不可用，请检查采样口径或原始记录。';
+    content.append(note);
+  }
   select.onchange=()=>renderWindows(data);
   content.onclick=e=>{
     const button=e.target.closest('button[data-metric]');

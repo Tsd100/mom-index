@@ -10,7 +10,7 @@ assert(browser,'Provide an existing Chromium executable');
 const output=resolve('output');await mkdir(output,{recursive:true});
 const profile=await mkdtemp(join(output,'nas-qa-'));
 const health=await (await fetch(origin+'/healthz')).json();
-assert.equal(health.version,'2026.12.26.1');
+assert.equal(health.version,'2026.12.30.1');
 const child=spawn(browser,['--headless=new','--no-first-run','--no-default-browser-check',
   '--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank'],{stdio:'ignore',windowsHide:true});
 let ws;
@@ -51,6 +51,7 @@ try {
     if(ready) break;await new Promise(r=>setTimeout(r,100));
   }
   assert(ready,'Real NAS history did not load');
+  assert(await evaluate("document.querySelectorAll('#source-check tbody tr').length>0"),'Missing source checks');
   await evaluate(`document.getElementById('trend-range').value='all';document.getElementById('trend-sector').value='nasdaq';renderCharts(trendData)`);
   assert((await evaluate(`trendView.dates`)).includes('2026-10-15'));
   assert((await evaluate(`trendView.dates`)).includes('2026-11-08'));
